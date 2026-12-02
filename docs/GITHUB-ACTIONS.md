@@ -4,15 +4,15 @@
 
 | 操作 | 结果 |
 | --- | --- |
-| 推送 `main` | 在 Linux、Windows 上测试，通过后交叉构建带更新签名的 Windows amd64 和 macOS Apple Silicon 发布包 |
-| 推送 `vx.y.z-build{c}` 标签 | 完成相同的测试与构建并发布 GitHub Release；Homebrew 公式由本机 `make publish` 在 Release 就绪后更新 |
-| 在 Actions 手动运行 | 构建所选分支；选择版本标签时也会进入发布流程 |
+| 推送 `vx.y.z-buildN` 标签 | 在 Linux、Windows 上测试，通过后构建签名包并发布 GitHub Release。Homebrew 公式由本机 `make publish` 在 Release 就绪后更新。 |
+
+工作流只由上述版本标签的推送触发。普通分支推送和手动运行入口均已关闭。
 
 CI 完全没有 macOS runner：`test` job 的矩阵只有 `ubuntu-latest` 和 `windows-latest`，`browser`、`build`、`release` 也都在 Ubuntu 上。所有 macOS 专属工作——darwin `go test`、`ruby -c`、`brew style`、`brew audit --strict --online` 与 Tap 公式更新——都在发布者本机完成（见下文 `make release-test`、`make homebrew-check`、`make homebrew`）。
 
 这样做的原因：GitHub 托管的 macOS arm64 runner 容量极小。发布 `v0.16.0-build1` 时 `Update Homebrew tap` job 排队 15 分钟仍未获得机器（`The job was not acquired by Runner of type hosted even after multiple attempts`），最终被平台取消，Release 已公开而 Tap 公式停在旧版本。同一次运行的 ubuntu/windows job 都在 1.5~3 分钟内启动。
 
-普通分支推送不会发布正式 Release。`main` 的构建产物可在对应 Actions 运行的 **Artifacts** 中下载，保留 14 天；包含两个压缩包和 `SHA256SUMS`。正式标签会将相同的三个文件上传为 Release 附件。
+版本标签的构建产物可在对应 Actions 运行的 **Artifacts** 中下载，保留 14 天，包含两个压缩包和 `SHA256SUMS`。同样的三个文件也会上传为 Release 附件。
 
 构建后会重新读取两个真实发布包，验证 Ed25519 签名、程序哈希、平台、包内版本与 `VERSION` 一致，并验证附件名称能被在线更新器识别；检查通过才上传产物。发布时保留固定附件名 `Lan-Copy-Windows-amd64.zip` 和 `Lan-Copy-macOS-Apple-Silicon.tar.gz`，标签使用 `v` + `VERSION`。全部附件上传完成后才公开并标记为 Latest，供客户端“更新”菜单检查和下载。
 
@@ -89,10 +89,10 @@ make publish
 
 ## 手动构建与发布
 
-本地 `make build` 在已保存版本上递增构建号；`make publish` 默认在同一基础版本上递增构建号并自动提交版本。CI 使用已提交的完整 `VERSION`，不递增、不自动提交，也不推送版本改动。这样分支构建、标签构建及失败重跑都使用同一个版本。
+本地 `make build` 在已保存版本上递增构建号；`make publish` 默认在同一基础版本上递增构建号并自动提交版本。CI 使用已提交的完整 `VERSION`，不递增、不自动提交，也不推送版本改动。标签构建及失败重跑都使用同一个已提交版本。
 
 1. 本地确认 `VERSION` 是要发布的完整版本；如需升级基础版本，先更新 `VERSION` 为 `0.9.0`，或执行 `make build VERSION=0.9.0` 开始 `0.9.0-build1`；CI/重跑可用 `VERSION=0.9.0-build3` 原样指定。
-2. 提交代码和 `VERSION`，推送 `main`。等待 Actions 构建成功，可先下载 Artifacts 验证。
+2. 提交代码和 `VERSION`，推送 `main`。工作流会等到下一步推送标签时启动。
 3. 给对应提交添加同名版本标签并推送：
 
    ```bash

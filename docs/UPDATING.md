@@ -69,7 +69,7 @@ Windows PowerShell 发布流程使用 `LAN_COPY_UPDATE_PUBLIC_KEY` 环境变量�
 
 代码提交后，可在 `main` 上执行 `make publish`，自动完成签名构建、构建号递增、版本提交、标签和推送；有未提交文件时会停止并提示先 commit。默认在同一基础版本上把构建号加一，例如 `0.8.1-build3` → `v0.8.1-build4`；`VERSION=0.9.0` 会开始新基础版本并重置为 `0.9.0-build1`。`make publish` 的递增独立于直接执行 `make artifacts`。最终 Release 由 GitHub Actions 测试通过后发布。
 
-推送 `main` 自动测试和构建，推送版本标签后发布 Release。CI 需要一次性配置与本地相同的签名密钥，使用已提交的完整 `VERSION` 且不递增。详见 [GitHub 自动构建与发布](GITHUB-ACTIONS.md)。
+推送 `vx.y.z-buildN` 版本标签才会启动 GitHub Actions，执行测试、签名构建并发布 Release。CI 需要一次性配置与本地相同的签名密钥，使用已提交的完整 `VERSION` 且不递增。详见 [GitHub 自动构建与发布](GITHUB-ACTIONS.md)。
 
 ## 验证
 
