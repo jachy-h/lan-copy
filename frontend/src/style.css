@@ -2174,3 +2174,5 @@ button:disabled { opacity: .5; cursor: default; }
   .plugin-app-dialog-head { padding: 10px 12px; gap: 10px; }
   .plugin-app-dialog-head h2 { font-size: 15px; }
 }
+
+.file-tag.protection-tag { color: #315774; background: #e5eef6; white-space: nowrap; }

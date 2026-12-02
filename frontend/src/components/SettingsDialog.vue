@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import BackupSettings from './BackupSettings.vue'
 import { requestJSON } from '../api/client'
 import { notify, raiseToast } from '../ui/fileUi'
 import { confirm as confirmDialog, confirmText as confirmTyped } from '../ui/dialog'
@@ -136,7 +137,7 @@ function onTabKey(event: KeyboardEvent, index: number) {
   const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'Home', 'End']
   if (!keys.includes(event.key)) return
   event.preventDefault()
-  const tabs = ['about', 'general', 'resources', 'update', 'deploy', 'plugins']
+  const tabs = ['about', 'general', 'resources', 'update', 'deploy', 'backup', 'plugins']
   const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 1) + tabs.length) % tabs.length
   switchTab(tabs[next], true)
 }
@@ -451,7 +452,7 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisib
       <header class="settings-header"><h2 id="settingsTitle">设置</h2><button type="button" class="settings-close" aria-label="关闭设置" @click="closeDialog">×</button></header>
       <div class="settings-layout">
         <nav class="settings-menu" aria-label="设置菜单" role="tablist" aria-orientation="vertical">
-          <button v-for="(entry, index) in [{id:'about',name:'关于',desc:'版本与项目'},{id:'general',name:'通用',desc:'启动与关闭'},{id:'resources',name:'资源',desc:'存储与上传限制'},{id:'update',name:'更新',desc:'检查并安装版本'},{id:'deploy',name:'部署',desc:'自动部署令牌'},{id:'plugins',name:'插件',desc:'安装与运行插件'}]" :key="entry.id" :id="`${entry.id}Tab`" type="button" role="tab" :data-settings-tab="entry.id" :aria-selected="tab===entry.id" :aria-controls="`${entry.id}Settings`" :tabindex="tab===entry.id?0:-1" @click="switchTab(entry.id)" @keydown="onTabKey($event,index)">
+          <button v-for="(entry, index) in [{id:'about',name:'关于',desc:'版本与项目'},{id:'general',name:'通用',desc:'启动与关闭'},{id:'resources',name:'资源',desc:'存储与上传限制'},{id:'update',name:'更新',desc:'检查并安装版本'},{id:'deploy',name:'部署',desc:'自动部署令牌'},{id:'backup',name:'备份',desc:'定时同步与历史版本'},{id:'plugins',name:'插件',desc:'安装与运行插件'}]" :key="entry.id" :id="`${entry.id}Tab`" type="button" role="tab" :data-settings-tab="entry.id" :aria-selected="tab===entry.id" :aria-controls="`${entry.id}Settings`" :tabindex="tab===entry.id?0:-1" @click="switchTab(entry.id)" @keydown="onTabKey($event,index)">
             <span>{{ entry.name }}<span v-if="entry.id==='update'&&updateTabDot" class="update-tab-dot" aria-label="有新版本" /></span><small>{{ entry.desc }}</small>
           </button>
         </nav>
@@ -514,6 +515,7 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisib
           </section>
           <section v-show="tab==='update'" id="updateSettings" role="tabpanel" aria-labelledby="updateTab"><h3>自动更新</h3><p class="settings-version">{{ versionLabel }}</p><p>局域网内的访客也可以发起更新；更新的是运行 Lan Copy 的电脑。</p><p class="release-status" :class="{success:releaseInfo&&!releaseError,error:releaseError}" role="status" aria-live="polite">{{ updateStatus }}</p><div class="release-actions"><div class="release-install-group"><button v-if="releaseInfo?.available" class="primary release-install" type="button" :disabled="updateDisabled||!releaseInfo.canInstall" @click="downloadUpdate">下载并更新</button><p v-if="automaticStatus" class="release-install-status" :class="{error:automaticError}" role="status" aria-live="polite">{{ automaticStatus }}</p></div><a v-if="releaseInfo&&(releaseInfo.available||releaseInfo.comparable)" class="release-page" :href="releaseInfo.pageURL" target="_blank" rel="noopener noreferrer">前往查看 ↗</a><button class="secondary release-check" type="button" :disabled="updateDisabled" @click="checkRelease">重新检查</button></div><h3 class="manual-update-title">手动更新</h3><p class="update-explanation">拖入本机系统对应的新版发布包，校验通过后自动安装并重启。共享文件和文字会保留，请先等待其他文件传输完成。</p><button class="update-dropzone" type="button" :disabled="updateDisabled" @click="openPicker" @dragover.prevent="($event.currentTarget as HTMLButtonElement).classList.add('dragging')" @dragleave="($event.currentTarget as HTMLButtonElement).classList.remove('dragging')" @drop="onDrop"><strong>拖入更新包，或点击选择</strong><span>支持 .zip / .tar.gz · 最大 128 MiB</span></button><input ref="picker" type="file" accept=".zip,.gz,.tgz" hidden @change="onPicker"><p class="update-trust">{{ info?.signedUpdates ? '所有更新包必须通过内置可信公钥的签名验证。' : '尚未配置可信更新公钥，自动更新已禁用。' }}</p><progress class="update-progress" max="100" :value="progress" :hidden="!installingUpload" aria-label="更新包上传进度"/><p class="update-status" :class="{error:manualError}" role="status" aria-live="polite">{{ manualStatus }}</p></section>
           <section v-show="tab==='deploy'" id="deploySettings" role="tabpanel" aria-labelledby="deployTab"><h3>自动部署</h3><p>保存部署令牌后，发布脚本可以使用同一个令牌上传签名包并重启服务。任何能打开本页面的人都可以设置、修改或删除此令牌。</p><label class="upload-resource-field deploy-token-field"><span>部署令牌<small>从部署环境复制的令牌，或使用至少 32 位随机字符</small></span><input v-model="deployToken" class="deploy-token-input" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="粘贴部署令牌" :disabled="deployBusy||stopped" @keydown.enter.prevent="saveDeployToken"></label><div class="deploy-token-actions"><button class="primary deploy-token-save" type="button" :disabled="deployBusy||stopped" @click="saveDeployToken">保存令牌</button><button class="secondary danger deploy-token-clear" type="button" :disabled="deployBusy||stopped||deployState?.source!=='file'" @click="clearDeployToken">删除令牌</button></div><p class="deploy-token-status" :class="{error:deployError}" role="status" aria-live="polite">{{ deployStatus }}</p></section>
+          <section v-if="isOpen&&tab==='backup'" id="backupSettings" role="tabpanel" aria-labelledby="backupTab"><BackupSettings /></section>
           <section v-show="tab==='plugins'" id="pluginsSettings" role="tabpanel" aria-labelledby="pluginsTab"><h3>插件服务</h3><p>安装、运行并调用独立的本地插件。插件以受限容器运行，局域网内可管理，请只安装可信镜像。</p><p>插件页面包含插件安装与启停、离线镜像导入、生命周期事件对接和智能表格 API 说明。</p><a class="primary settings-plugin-launch" href="/plugins" target="_blank" rel="noopener noreferrer">在新标签页打开插件服务 ↗</a></section>
         </div>
       </div>

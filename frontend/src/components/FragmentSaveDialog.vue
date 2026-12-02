@@ -8,7 +8,7 @@ import FileTree from './FileTree.vue'
 
 interface SaveImage { name?: string }
 interface SaveItem { id: string; kind?: 'text' | 'image' | 'mixed'; name?: string; content?: string; images?: SaveImage[]; created?: string }
-interface FolderEntry { name: string; path: string; directory: boolean }
+interface FolderEntry { name: string; path: string; directory: boolean; protected?: boolean }
 interface SavedFile { path: string; name: string }
 const props = defineProps<{ open: boolean; item: SaveItem | null }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; saved: [path: string] }>()
@@ -62,9 +62,13 @@ async function loadFolders(fallbackToRoot = false) {
   const version = ++requestVersion
   loading.value = true; loadError.value = ''
   try {
-    const result = await requestJSON<{ entries?: FolderEntry[] }>(`/api/filesystem?${new URLSearchParams({ path: path.value })}`, { cache: 'no-store', signal: current.signal })
+    const result = await requestJSON<{ entries?: FolderEntry[]; protected?: boolean }>(`/api/filesystem?${new URLSearchParams({ path: path.value })}`, { cache: 'no-store', signal: current.signal })
     if (version !== requestVersion || current.signal.aborted) return
-    folders.value = (result.entries || []).filter(entry => entry.directory)
+    if (result.protected) {
+      path.value = ''; forgetPath()
+      return loadFolders(false)
+    }
+    folders.value = (result.entries || []).filter(entry => entry.directory && !entry.protected)
   } catch (err) {
     if (version !== requestVersion || current.signal.aborted) return
     if (fallbackToRoot && path.value && err instanceof ApiError && (err.status === 404 || err.status === 400)) {
@@ -121,7 +125,7 @@ watch(() => [props.open, props.item?.id], () => {
       <div class="fragment-save-layout">
         <aside class="fragment-save-tree" aria-label="选择保存文件夹">
           <div class="fragment-save-tree-head">选择文件夹</div>
-          <FileTree :active-path="path" directories-only label="保存位置目录树" @navigate="navigate" />
+          <FileTree :active-path="path" directories-only unprotected-only label="保存位置目录树" @navigate="navigate" />
         </aside>
         <section class="fragment-save-main">
           <div class="fragment-save-path-head">

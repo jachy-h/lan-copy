@@ -23,6 +23,8 @@ type directoryEntry struct {
 func filesystemError(w http.ResponseWriter, err error) {
 	status, message := http.StatusInternalServerError, "无法完成文件操作"
 	switch {
+	case errors.Is(err, filestore.ErrProtected):
+		status, message = http.StatusForbidden, err.Error()
 	case errors.Is(err, fs.ErrInvalid), errors.Is(err, fs.ErrPermission):
 		status, message = http.StatusBadRequest, "路径无效，或包含不可访问的文件"
 	case errors.Is(err, fs.ErrNotExist):
@@ -53,11 +55,12 @@ func (s *Server) listDirectory(w http.ResponseWriter, r *http.Request) {
 			entry.PreviewType = previewContentType(entry.Path)
 		}
 		result[i] = directoryEntry{Entry: entry}
-		if !entry.Directory && s.tables != nil && strings.EqualFold(path.Ext(entry.Path), ".csv") && s.tables.IsMarked(entry.Path) {
+		if !entry.Directory && !entry.Protected && s.tables != nil && strings.EqualFold(path.Ext(entry.Path), ".csv") && s.tables.IsMarked(entry.Path) {
 			result[i].Table = true
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": name, "entries": result})
+	protected, _ := s.files.Protection(name)
+	writeJSON(w, http.StatusOK, map[string]any{"path": name, "entries": result, "protected": protected})
 }
 
 func (s *Server) mutateDirectory(w http.ResponseWriter, r *http.Request) {

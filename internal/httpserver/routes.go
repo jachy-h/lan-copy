@@ -130,6 +130,7 @@ func (s *Server) routes() http.Handler {
 <body><main><h1>Lan Copy 后端已启动</h1><p>请通过 <code>make frontend-dev</code> 启动前端调试项目</p><p>启动后，请访问终端中 Vite 输出的地址。</p></main></body></html>`)
 		})
 	}
+	s.registerBackup(mux)
 	mux.Handle("GET /", s.web)
 	return SecurityHeaders(mux)
 }

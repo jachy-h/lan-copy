@@ -14,7 +14,7 @@ import (
 func (s *Store) SaveFile(destination, name string, data []byte) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	dir, err := s.Path(destination)
+	dir, err := s.destinationLocked(destination)
 	if err != nil {
 		return "", err
 	}

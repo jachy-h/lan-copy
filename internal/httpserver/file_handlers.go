@@ -102,6 +102,10 @@ func (s *Server) handleLocalFileAction(w http.ResponseWriter, r *http.Request) {
 		filesystemError(w, errOrInvalid(err))
 		return
 	}
+	if protected, _ := s.files.Protection(name); protected && action == "open" {
+		filesystemError(w, filestore.ErrProtected)
+		return
+	}
 	resolved, _, err := s.files.RegularPath(name)
 	if errors.Is(err, os.ErrNotExist) {
 		writeError(w, http.StatusNotFound, "文件不存在")
@@ -196,7 +200,7 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.files.DeleteFile(name)
 	if err != nil {
-		if errors.Is(err, fs.ErrInvalid) || errors.Is(err, fs.ErrPermission) {
+		if errors.Is(err, fs.ErrInvalid) || errors.Is(err, fs.ErrPermission) || errors.Is(err, filestore.ErrProtected) {
 			filesystemError(w, err)
 		} else if errors.Is(err, fs.ErrNotExist) {
 			writeError(w, http.StatusNotFound, "文件不存在")

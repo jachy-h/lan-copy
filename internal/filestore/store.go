@@ -9,12 +9,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Store struct {
 	dir     string
 	dataDir string
 	mu      sync.Mutex
+	backup  atomic.Pointer[string]
 }
 
 func New(dir, dataDir string) *Store { return &Store{dir: dir, dataDir: dataDir} }

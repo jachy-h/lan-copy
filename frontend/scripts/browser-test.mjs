@@ -29,7 +29,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 let browser, handleDocument
 // Keep binary uploads on their original URL. WebKit's interception API omits
 // file data and rewriting the URL can reconstruct an incomplete multipart body.
-const proxy = http.createServer((request, response) => {
+function handleProxy(request, response) {
   if (new URL(request.url, backendOrigin).pathname === '/api/printing/documents') {
     if (handleDocument) { void handleDocument(request, response); return }
     response.writeHead(503); response.end('Test document receiver inactive'); return
@@ -40,7 +40,8 @@ const proxy = http.createServer((request, response) => {
   upstream.on('error', () => { if (response.headersSent) response.destroy(); else { response.writeHead(502); response.end() } })
   response.on('close', () => upstream.destroy())
   request.pipe(upstream)
-})
+}
+const proxy = http.createServer(handleProxy)
 proxy.listen(0, '127.0.0.1'); await once(proxy, 'listening')
 const origin = `http://127.0.0.1:${proxy.address().port}`
 
@@ -82,7 +83,15 @@ async function officeFixtures() {
   await writeFile(path.join(shared, 'sample.csv'), 'id,status\nA,new\nB,done\n')
 }
 
+let backupProxy
+let backupOrigin = origin
 try {
+  const lanHost = process.env.LAN_COPY_BACKUP_BROWSER_HOST
+  if (lanHost) {
+    backupProxy = http.createServer(handleProxy).listen(0, lanHost)
+    await once(backupProxy, 'listening')
+    backupOrigin = `http://${lanHost}:${backupProxy.address().port}`
+  }
   await officeFixtures()
   await mkdir(path.join(shared, 'spa-folder'))
   await mkdir(path.join(shared, 'print-folder'))
@@ -550,6 +559,104 @@ try {
       await page.waitForSelector('#textInput')
       await page.waitForFunction(() => [...document.querySelectorAll('.text-row')].some(row => row.querySelectorAll('img[alt="browser-dedupe.png"]').length === 1))
     }
+    await mkdir(path.join(shared, 'backup-source'), { recursive: true })
+    await writeFile(path.join(shared, 'backup-source', 'backup-example.txt'), 'browser backup fixture')
+    await page.goto(backupOrigin)
+    await page.locator('.settings-trigger').click()
+    await page.getByRole('tab', { name: /备份/ }).click()
+    const settings = page.getByRole('tabpanel', { name: /备份/ })
+    const senderTab = settings.getByRole('tab', { name: '作为发送方' })
+    const receiverTab = settings.getByRole('tab', { name: '作为接收方' })
+    const sender = settings.getByRole('tabpanel', { name: '作为发送方' })
+    await sender.getByLabel('源目录').fill('backup-source')
+    await senderTab.focus()
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await receiverTab.getAttribute('aria-selected'), 'true')
+    const receiver = settings.getByRole('tabpanel', { name: '作为接收方' })
+    if (name === names[0]) {
+      assert.equal(await receiver.getByLabel('启用接收').isChecked(), false)
+      assert.ok(await receiver.getByRole('button', { name: '保存接收设置' }).isDisabled())
+      assert.equal(await receiver.getByLabel('接收令牌').count(), 0)
+    }
+    await receiver.getByLabel('启用接收').check()
+    await receiver.getByRole('button', { name: '保存接收设置' }).click()
+    const token = await receiver.getByLabel('接收令牌').inputValue()
+    assert.ok(token)
+    await senderTab.click()
+    assert.equal(await sender.getByLabel('源目录').inputValue(), 'backup-source')
+    await sender.getByLabel('启用发送').check()
+    await sender.getByLabel('接收方地址').fill(backendOrigin)
+    assert.equal(await sender.getByLabel('接收令牌').getAttribute('type'), 'text')
+    await sender.getByLabel('接收令牌').fill(token)
+    await sender.getByRole('button', { name: '测试连接' }).click()
+    await settings.getByText('连接成功，接收方可以接收备份。').waitFor()
+    await sender.getByRole('button', { name: '保存发送设置' }).click()
+    await sender.getByRole('button', { name: '立即备份' }).click()
+    await sender.getByText(/^[01] 个文件 · 跳过 0 项$/).waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => ![...document.querySelectorAll('#backupSettings button')].find(button => button.textContent.trim() === '立即备份')?.disabled)
+    await sender.getByRole('button', { name: '立即备份' }).click()
+    await sender.getByText('0 个文件 · 跳过 0 项').waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => ![...document.querySelectorAll('#backupSettings button')].find(button => button.textContent.trim() === '立即备份')?.disabled)
+    await sender.getByLabel('启用发送').uncheck()
+    await sender.getByRole('button', { name: '保存发送设置' }).click()
+    await settings.getByText('已保存。', { exact: true }).waitFor()
+    assert.ok(await sender.getByRole('button', { name: '立即备份' }).isDisabled())
+    await receiverTab.click()
+    assert.ok(await receiver.getByLabel('启用接收').isChecked())
+    await receiver.getByLabel('启用接收').uncheck()
+    await receiver.getByRole('button', { name: '保存接收设置' }).click()
+    await settings.getByText('已保存。', { exact: true }).waitFor()
+    await page.reload()
+    await page.locator('.settings-trigger').click()
+    await page.getByRole('tab', { name: '备份', exact: false }).first().click()
+    assert.equal(await sender.getByLabel('启用发送').isChecked(), false)
+    await receiverTab.click()
+    assert.equal(await receiver.getByLabel('启用接收').isChecked(), false)
+    await page.keyboard.press('Escape')
+    const protectedFolder = page.locator('.explorer-row').filter({ hasText: '备份' })
+    await protectedFolder.getByText('保护', { exact: true }).waitFor()
+    await protectedFolder.getByRole('button', { name: '备份', exact: true }).click()
+    await page.locator('.explorer-navigation').getByText('保护', { exact: true }).waitFor()
+    const version = page.locator('.explorer-row .folder-name').last()
+    await version.click()
+    const file = page.locator('.explorer-row').filter({ hasText: 'backup-example.txt' })
+    await file.getByText('保护', { exact: true }).waitFor()
+    await file.getByRole('button', { name: /更多操作/ }).click()
+    const menu = page.getByRole('menu')
+    await menu.getByText('下载', { exact: true }).waitFor()
+    assert.equal(await menu.getByText('删除', { exact: true }).count(), 0)
+    assert.equal(await menu.getByText('移动…', { exact: true }).count(), 0)
+    assert.equal(await menu.getByText('重命名', { exact: true }).count(), 0)
+    await page.keyboard.press('Escape')
+    await page.locator('.settings-trigger').click()
+    await page.getByRole('tab', { name: /备份/ }).click()
+    await receiverTab.click()
+    const versionRows = receiver.locator('.backup-versions li')
+    const deleteAll = receiver.getByRole('button', { name: '删除全部已接收备份' })
+    await versionRows.nth(1).waitFor()
+    await deleteAll.click()
+    const confirmAll = page.getByRole('dialog', { name: '删除全部已接收备份？' })
+    await confirmAll.getByRole('button', { name: '取消' }).click()
+    assert.equal(await versionRows.count(), 2)
+    await versionRows.first().getByRole('button', { name: /删除备份版本/ }).click()
+    const confirmOne = page.getByRole('dialog', { name: '删除这个备份版本？' })
+    await confirmOne.getByRole('button', { name: '删除版本' }).click()
+    await settings.getByText('已删除备份版本。').waitFor()
+    assert.equal(await versionRows.count(), 1)
+    await deleteAll.click()
+    await confirmAll.getByRole('button', { name: '删除全部' }).click()
+    await receiver.getByText('暂无已接收的备份。').waitFor()
+    assert.ok(await deleteAll.isDisabled())
+    await page.goto(backupOrigin)
+    await protectedFolder.getByRole('button', { name: '备份', exact: true }).waitFor()
+    assert.equal(await protectedFolder.getByText('保护', { exact: true }).count(), 0)
+    await protectedFolder.locator('.file-icon').click()
+    await protectedFolder.press('Delete')
+    await page.getByRole('dialog', { name: '删除文件夹或文件？' }).getByRole('button', { name: '删除', exact: true }).click()
+    await protectedFolder.waitFor({ state: 'detached' })
+    await page.goto(origin + '/transfer.html?from=bookmark')
+    console.log(`${name}: backup settings, protected browsing and version deletion passed`)
+
     // Exercise the stale-chunk event emitted by Vite after deployment.
     await page.evaluate(() => sessionStorage.removeItem('lan-copy:asset-reload'))
     await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })))])
@@ -564,7 +671,9 @@ try {
   await testUpgrade(root, temporary, chromium)
 } finally {
   await browser?.close()
-  proxy.closeAllConnections(); await new Promise(resolve => proxy.close(resolve))
+  for (const runningProxy of [proxy, backupProxy].filter(Boolean)) {
+    runningProxy.closeAllConnections(); await new Promise(resolve => runningProxy.close(resolve))
+  }
   service.kill('SIGTERM'); await Promise.race([once(service, 'exit'), delay(5000)])
   if (service.exitCode === null) service.kill('SIGKILL')
   await rm(temporary, { recursive: true, force: true })

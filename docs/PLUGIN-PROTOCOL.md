@@ -690,8 +690,8 @@ go vet ./...
 # 真实 Docker 集成测试（需要本机 Docker 和示例镜像包）
 cd scripts/plugin-example
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o plugin-server .
-docker build -t lan-copy-demo-plugin:1.0 .
-docker save lan-copy-demo-plugin:1.0 | gzip > /tmp/lan-copy-demo-plugin.tar.gz
+docker build -t lan-copy-demo-plugin:1.0.5 .
+docker save lan-copy-demo-plugin:1.0.5 | gzip > /tmp/lan-copy-demo-plugin.tar.gz
 rm plugin-server
 cd ../..
 LAN_COPY_DOCKER_TEST=1 LAN_COPY_PLUGIN_TEST_IMAGE=/tmp/lan-copy-demo-plugin.tar.gz \
@@ -837,3 +837,32 @@ Content-Type: application/json
 在内网空间的文件行菜单把 CSV 标记为智能表格后，文件行显示“表格”标记，点击或双击打开单文件内联视图，支持全文搜索（输入即搜并高亮匹配）、排序、分页、列顺序调整、列隐藏、行新增/编辑/删除和版本冲突提示。内联视图写操作同样使用 `lock-and-update`，并要求 `X-Lan-Copy-Action: tables`；标记本身不改变 CSV 内容或版本。
 
 列顺序与列隐藏是浏览器展示偏好，保存在 CSV 同目录的 `<完整表格文件名>.hidden.metadata.json` 中。它不改变 CSV 物理列顺序、`version` 或插件 API 响应；`/api/plugin-api/tables*` 不读取也不返回该偏好。Lan Copy 的文件列表、搜索、下载、预览和缩略图都会隐藏这个元数据文件。插件无需适配，也不应依赖该文件的内容或存在性。浏览器列偏好接口自 v0.14.0 起提供，插件协议与最低插件版本不变。
+
+
+## Lan Copy 实例间备份
+
+备份设置从 **Lan Copy v0.17.1-build1** 起支持对 Lan Copy 的同源局域网访问。设置请求使用 `X-Lan-Copy-Action: backup`。能打开 Lan Copy 页面的设备可读取接收方的令牌和操作备份设置。
+
+从 **v0.17.2-build1** 起，发送已关闭时，请求 `POST /api/settings/backup/run` 返回 HTTP 409。发送与接收可独立启停。
+
+从 **v0.17.3-build1** 起，首次配置接收必须启用后保存。通过带有 `X-Lan-Copy-Action: backup` 的同源请求读取和管理已接收版本。可访问 Lan Copy 设置的局域网设备也可执行这些操作。
+
+| 方法 | 设置路径 | 行为 |
+| --- | --- | --- |
+| GET | `/api/settings/backup/versions` | 返回接收状态、会话状态和已发布的托管版本 |
+| DELETE | `/api/settings/backup/versions` | 接受 `{"version":"版本名"}` 或 `{"all":["版本名"]}`。批量删除要求接收已关闭，且请求中的版本集合与当前版本完全一致。接收中、状态冲突或列表变动返回 HTTP 409。 |
+
+从 **v0.17.3-build2** 起，接收关闭且接收目录为空时，文件接口允许按普通空目录删除它。接收目录已删除时，查询已接收版本返回空列表。
+
+备份协议 v1 最低兼容版本为 **Lan Copy v0.17.0-build1**，发送端与接收端均需达到该版本。备份请求走 `/api/backup/v1/`，使用接收方的令牌（`Authorization: Bearer`）。插件 API 的令牌和协议版本继续沿用既有规则。示例插件的镜像、Manifest 与版本端点统一为 `1.0.5`。
+
+| 方法 | 路径 | 行为 |
+| --- | --- | --- |
+| GET | `/api/backup/v1/health` | 检查令牌、接收配置和协议版本 |
+| GET | `/api/backup/v1/runs/{id}` | 查询该运行 ID 已发布的版本 |
+| PUT | `/api/backup/v1/runs/{id}` | 提交文件清单并返回需要上传的零基下标 |
+| PUT | `/api/backup/v1/runs/{id}/files/{index}` | 上传一个文件的原始字节 |
+| POST | `/api/backup/v1/runs/{id}/commit` | 发布完整版本，保留中的同一 ID 可重复查询和提交 |
+| DELETE | `/api/backup/v1/runs/{id}` | 取消暂存，保留已发布的版本 |
+
+运行 ID 是 32 位小写十六进制字符串。清单为 JSON 数组，包含相对路径 `path`、目录标记 `directory`、修改时间 `modified` 和普通文件的 `size`、`sha256`。接收方校验文件大小与 SHA-256 后发布版本。普通目录查询的响应增加 `protected`，条目可增加 `protected` 与 `containsProtected`，以便客户端保留读操作并限制写操作。受保护路径的文件写入返回 HTTP 403。

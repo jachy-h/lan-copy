@@ -22,7 +22,7 @@ import PluginDialogView from './PluginDialog.vue'
 
 const emit = defineEmits<{ print: [path: string] }>()
 
-interface FilesystemResult { entries: FileEntry[] }
+interface FilesystemResult { entries: FileEntry[]; protected?: boolean }
 interface MenuItem { label?: string; danger?: boolean; separator?: boolean; action?: () => void | Promise<void> }
 type Mutation = 'mkdir' | 'move' | 'rename' | 'delete'
 
@@ -37,6 +37,8 @@ const sidebarWidth = ref(loadSidebarWidth())
 const resizingSidebar = ref(false)
 const search = ref('')
 const entries = ref<FileEntry[]>([])
+const protectedDirectory = ref(false)
+const moveProtected = ref(false)
 const selectedPaths = ref(new Set<string>())
 const selectionAnchor = ref<string | null>(null)
 const focusedPath = ref<string | null>(null)
@@ -214,6 +216,7 @@ async function loadDirectory() {
     if (signature === lastListing) { window.dispatchEvent(new Event('lan-copy:data-updated')); return }
     lastListing = signature
     entries.value = result.entries
+    protectedDirectory.value = Boolean(result.protected)
     const valid = new Set(entries.value.map(item => item.path))
     selectedPaths.value = new Set([...selectedPaths.value].filter(path => valid.has(path)))
     summary.value = displaySummary.value
@@ -235,7 +238,7 @@ function navigate(path: string) {
   treeOpen.value = false
   previewPath.value = ''
   tablePath.value = ''
-  currentPath.value = path; lastListing = ''; hasLoaded.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
+  currentPath.value = path; lastListing = ''; hasLoaded.value = false; protectedDirectory.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
   history.pushState(null, '', `#${new URLSearchParams({ path })}`)
   void fileTree.value?.reveal(path)
   void loadDirectory()
@@ -269,7 +272,7 @@ const selectedItems = computed(() => entries.value.filter(item => selectedPaths.
 
 function openEntry(item: FileEntry, trigger: HTMLElement | null = document.activeElement as HTMLElement) {
   if (item.directory) navigate(item.path)
-  else if (item.table) openTable(item.path, trigger)
+  else if (item.table && !item.protected) openTable(item.path, trigger)
   else if (item.previewType) openPreview(item.path, trigger)
   else notify('该文件格式暂不支持预览')
 }
@@ -285,7 +288,7 @@ function openPreview(path: string, trigger: HTMLElement | null = document.active
   const parent = parentPath(path)
   if (parent !== currentPath.value) {
     closeContextMenu(false); directoryController?.abort()
-    currentPath.value = parent; lastListing = ''; hasLoaded.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
+    currentPath.value = parent; lastListing = ''; hasLoaded.value = false; protectedDirectory.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
     history.replaceState(null, '', `#${new URLSearchParams({ path: parent })}`)
     void loadDirectory()
   }
@@ -309,7 +312,7 @@ function openTable(path: string, trigger: HTMLElement | null = document.activeEl
   const parent = parentPath(path)
   if (parent !== currentPath.value) {
     closeContextMenu(false); directoryController?.abort()
-    currentPath.value = parent; lastListing = ''; hasLoaded.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
+    currentPath.value = parent; lastListing = ''; hasLoaded.value = false; protectedDirectory.value = false; entries.value = []; selectedPaths.value.clear(); selectionAnchor.value = null; focusedPath.value = null; summary.value = '正在读取…'
     history.replaceState(null, '', `#${new URLSearchParams({ path: parent })}`)
     void loadDirectory()
   }
@@ -333,24 +336,27 @@ function previewFromTable() {
   if (!tablePath.value) return
   openPreview(tablePath.value, tableReturnFocus)
 }
+function canChange(item: FileEntry) { return !item.protected && !item.containsProtected }
+function protectedTarget(path: string) { return path === currentPath.value ? protectedDirectory.value : Boolean(itemAt(path)?.protected) }
 function itemAt(path: string) { return entries.value.find(item => item.path === path) }
 function fileMenuItems(trigger: HTMLElement | null): MenuItem[] {
   const items = selectedItems.value, item = items.length === 1 ? items[0] : null
   const actionTrigger = trigger?.matches('.explorer-row') ? trigger.querySelector<HTMLElement>('.row-menu-button') || trigger : trigger
-  const actions: MenuItem[] = [{ label: item?.directory ? '在此文件夹中新建文件夹' : '新建文件夹', action: () => openEdit(null, item?.directory ? item.path : currentPath.value) }]
+  const actions: MenuItem[] = []
+  if (item?.directory ? !item.protected : !protectedDirectory.value) actions.push({ label: item?.directory ? '在此文件夹中新建文件夹' : '新建文件夹', action: () => openEdit(null, item?.directory ? item.path : currentPath.value) })
   if (items.length === 1 && item) {
     const csv = isCSVFile(item)
     if (item.directory || item.table || item.previewType) {
       actions.push({ label: item.directory ? '打开' : item.table ? '打开表格' : '预览', action: () => openEntry(item, trigger) })
     }
-    if (csv) {
+    if (csv && !item.protected) {
       actions.push({ label: item.table ? '取消表格标记' : '标记为智能表格', action: () => setTableMark(item, !item.table) })
     }
     if (item.table) actions.push({ label: '预览原文件', action: () => openPreview(item.path, trigger) })
     if (!item.directory) actions.push({ label: '下载', action: () => downloadEntry(item) })
     if (!item.directory && isPrintableFile(item.path)) actions.push({ label: '打印', action: () => emit('print', item.path) })
     if (!item.directory && localhostAccess) actions.push({ label: '打开所在文件夹', action: () => openContainingFolder(item, actionTrigger) })
-    actions.push({ label: '移动…', action: () => openMove(item) }, { label: '重命名', action: () => openEdit(item) }, { label: '删除', danger: true, action: () => deleteEntry(item) })
+    if (canChange(item)) actions.push({ label: '移动…', action: () => openMove(item) }, { label: '重命名', action: () => openEdit(item) }, { label: '删除', danger: true, action: () => deleteEntry(item) })
   }
   actions.push({ label: items.length > 1 ? '复制所选分享链接' : '复制分享链接', action: () => copyShareLinks(items) })
   return actions
@@ -394,6 +400,7 @@ async function mutate(action: Mutation, data: Record<string, unknown>) {
   } finally { mutationPending.value = false }
 }
 function openEdit(item: FileEntry | null = null, directory = currentPath.value) {
+  if (item ? !canChange(item) : protectedTarget(directory)) return
   editItem.value = item; editDirectory.value = directory; editError.value = ''
   const dot = item && !item.directory ? item.name.lastIndexOf('.') : -1
   editExtension.value = dot > 0 ? item!.name.slice(dot) : ''
@@ -410,6 +417,7 @@ function submitEdit() {
   void mutate(item ? 'rename' : 'mkdir', data).then(ok => { if (ok) editOpen.value = false })
 }
 function openMove(item: FileEntry) {
+  if (!canChange(item)) return
   moving.value = item; movePath.value = currentPath.value; moveError.value = ''; moveOpen.value = true
   void loadMoveFolders(movePath.value)
 }
@@ -419,12 +427,13 @@ async function loadMoveFolders(path: string) {
   try {
     const result = await requestJSON<FilesystemResult>(`/api/filesystem?${new URLSearchParams({ path })}`, { cache: 'no-store' })
     if (version !== moveVersion) return
-    moveFolders.value = result.entries.filter(item => item.directory && item.path !== moving.value!.path && !item.path.startsWith(moving.value!.path + '/'))
+    moveProtected.value = Boolean(result.protected)
+    moveFolders.value = result.entries.filter(item => item.directory && !item.protected && item.path !== moving.value!.path && !item.path.startsWith(moving.value!.path + '/'))
   } catch (error) { if (version === moveVersion) moveError.value = message(error, '无法读取目标文件夹') }
   finally { if (version === moveVersion) moveLoading.value = false }
 }
 const moveParent = computed(() => moving.value?.path.includes('/') ? moving.value.path.slice(0, moving.value.path.lastIndexOf('/')) : '')
-const moveDisabled = computed(() => moveLoading.value || movePending.value || !moving.value || movePath.value === moveParent.value)
+const moveDisabled = computed(() => moveLoading.value || movePending.value || moveProtected.value || !moving.value || movePath.value === moveParent.value)
 async function confirmMove() {
   if (!moving.value || moveDisabled.value) return
   movePending.value = true
@@ -432,7 +441,7 @@ async function confirmMove() {
   movePending.value = false
 }
 async function deleteEntry(item: FileEntry) {
-  if (mutationPending.value) return
+  if (mutationPending.value || !canChange(item)) return
   mutationPending.value = true
   try {
     if (!await confirmDialog({ title: '删除文件夹或文件？', message: `确定删除“${item.name}”吗？${item.directory ? '' : '文件将从共享电脑中删除。'}`, confirmText: '删除', danger: true })) return
@@ -487,7 +496,7 @@ function onDocumentClick(event: MouseEvent) {
 function onPopState() {
   if (location.pathname === '/transfer-text') return
   const path = new URLSearchParams(location.hash.slice(1)).get('path') || ''
-  previewPath.value = ''; tablePath.value = ''; currentPath.value = path; clearSelection(); focusedPath.value = null; lastListing = ''; hasLoaded.value = false; entries.value = []; summary.value = '正在读取…'
+  previewPath.value = ''; tablePath.value = ''; currentPath.value = path; clearSelection(); focusedPath.value = null; lastListing = ''; hasLoaded.value = false; protectedDirectory.value = false; entries.value = []; summary.value = '正在读取…'
   void fileTree.value?.reveal(path)
   void loadDirectory()
 }
@@ -506,23 +515,24 @@ function onVisibility() {
 function onShutdown() { stopped = true; if (searchTimer) clearTimeout(searchTimer); if (eventRefreshTimer) clearTimeout(eventRefreshTimer); stopFallbackRefresh(); directoryController?.abort(); events?.close(); if (freshTagTimer) clearInterval(freshTagTimer) }
 function onPageHide() { if (freshTagTimer) clearInterval(freshTagTimer) }
 
-function internalDragOver(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes('application/x-lan-copy-path')) return
+function internalDragOver(event: DragEvent, target: string) {
+  if (protectedTarget(target) || !event.dataTransfer?.types.includes('application/x-lan-copy-path')) return
   event.preventDefault(); event.dataTransfer.dropEffect = 'move'; (event.currentTarget as HTMLElement).classList.add('drop-target')
 }
 function internalDragLeave(event: DragEvent) { (event.currentTarget as HTMLElement).classList.remove('drop-target') }
 function internalDrop(event: DragEvent, target: string) {
   if (!event.dataTransfer?.types.includes('application/x-lan-copy-path')) return
   event.preventDefault(); event.stopPropagation(); (event.currentTarget as HTMLElement).classList.remove('drop-target')
-  const source = event.dataTransfer.getData('application/x-lan-copy-path'); if (source) void mutate('move', { path: source, destination: target })
+  const source = event.dataTransfer.getData('application/x-lan-copy-path'); if (source && !protectedTarget(target) && (!itemAt(source) || canChange(itemAt(source)!))) void mutate('move', { path: source, destination: target })
 }
 function externalFiles(event: DragEvent) { return event.dataTransfer?.types.includes('Files') }
-function onExternalDragEnter(event: DragEvent) { if (!externalFiles(event)) return; event.preventDefault(); dragDepth++; document.querySelector('.explorer')?.classList.add('upload-dragging') }
-function onExternalDragOver(event: DragEvent) { if (externalFiles(event)) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy' } }
+function onExternalDragEnter(event: DragEvent) { if (!externalFiles(event)) return; event.preventDefault(); if (protectedDirectory.value) return; dragDepth++; document.querySelector('.explorer')?.classList.add('upload-dragging') }
+function onExternalDragOver(event: DragEvent) { if (externalFiles(event)) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = protectedDirectory.value ? 'none' : 'copy' } }
 function onExternalDragLeave(event: DragEvent) { if (!externalFiles(event)) return; if (--dragDepth <= 0) { dragDepth = 0; document.querySelector('.explorer')?.classList.remove('upload-dragging') } }
 function onExternalDrop(event: DragEvent) {
   if (!externalFiles(event)) return
   event.preventDefault(); dragDepth = 0; document.querySelector('.explorer')?.classList.remove('upload-dragging')
+  if (protectedDirectory.value) return
   const items = [...(event.dataTransfer?.items || [])].filter(item => item.kind === 'file')
   const roots = items.map(item => (item as DataTransferItem & { getAsEntry?: () => FileSystemEntry | null; webkitGetAsEntry?: () => FileSystemEntry | null }).getAsEntry?.() || (item as DataTransferItem & { webkitGetAsEntry?: () => FileSystemEntry | null }).webkitGetAsEntry?.())
   const files = [...(event.dataTransfer?.files || [])]
@@ -542,6 +552,7 @@ function completePluginDialog(message: string, refresh: boolean) {
 }
 
 async function uploadToFolder(collect: (progress: (count: number) => void) => Promise<UploadEntry[]>) {
+  if (protectedDirectory.value) return
   if (uploadActive || uploadProgress.phase === 'reading' || uploadProgress.phase === 'uploading' || uploadProgress.phase === 'processing') { notify('正在上传，请等待本次完成后再拖入', true); return }
   uploadActive = true; const uploadPath = currentPath.value
   beginUpload()
@@ -628,7 +639,8 @@ onMounted(() => {
     selectContextItem(item); return fileMenuItems(row as HTMLElement)
   })
   const unregisterPage = registerPageContextMenu(() => [
-    { label: '新建文件夹', action: () => openEdit(null, currentPath.value) }, { separator: true }, { label: '刷新文件列表', action: loadDirectory },
+    ...(!protectedDirectory.value ? [{ label: '新建文件夹', action: () => openEdit(null, currentPath.value) }, { separator: true }] : []),
+    { label: '刷新文件列表', action: loadDirectory },
     ...(currentPath.value ? [{ label: '返回全部文件', action: () => navigate('') }] : []),
     { label: '复制当前页面地址', action: async () => { const ok = await copyText(location.href); notify(ok ? '页面地址已复制' : '复制失败，请检查浏览器权限', !ok) } },
   ])
@@ -672,15 +684,16 @@ onBeforeUnmount(() => {
           <button class="secondary tree-toggle" type="button" aria-label="打开资源目录" :aria-expanded="treeOpen" @click="treeOpen = !treeOpen">☰ 目录</button>
           <button class="secondary" type="button" aria-label="返回上一级" :disabled="!currentPath" @click="goParent">↑ 上一级</button>
           <FileBreadcrumbs :items="breadcrumbs" current @navigate="navigate" @dragover="internalDragOver" @dragleave="internalDragLeave" @drop="internalDrop" />
+          <span v-if="protectedDirectory" class="file-tag protection-tag">保护</span>
           <div class="search-box"><input v-model="search" type="search" placeholder="搜索当前文件夹及子文件夹…" aria-label="搜索当前文件夹及子文件夹"><button class="search-clear" type="button" aria-label="清除搜索" :hidden="!search.trim()" @click="clearSearch">×</button></div>
         </div>
         <FileListHeader :sort-key="sortKey" :sort-direction="sortDirection" @sort="setSort" />
         <div id="entries" class="file-list" role="grid" aria-label="共享文件列表" aria-describedby="entrySummary" tabindex="0">
-          <FileExplorerRow v-for="(item,index) in visibleItems" :key="item.path" :item="item" :selected="isSelected(item)" :tabindex="item.path===focusedPath||(!focusedPath&&index===0)?0:-1" :search-result="Boolean(search.trim())" :recent="isRecent(item.modified)" :icon="entryIcon(item)" :type="entryType(item)" :date="dateLabel(item.modified)" :size-label="item.directory?'—':formatBytes(item.size)" :preview-url="previewHref(item)" :thumbnail-url="thumbnailHref(item)" :parts="highlightParts(item.name)" @select="selectRow" @open="openEntry" @navigate="navigate" @menu="openRowMenu" @key="onRowKey" @table="(item,trigger)=>openTable(item.path,trigger)" @dragstart="(event,entry)=>event.dataTransfer?.setData('application/x-lan-copy-path',entry.path)" @dragover="(event)=>internalDragOver(event)" @dragleave="internalDragLeave" @drop="(event,entry)=>internalDrop(event,entry.path)" />
+          <FileExplorerRow v-for="(item,index) in visibleItems" :key="item.path" :item="item" :selected="isSelected(item)" :tabindex="item.path===focusedPath||(!focusedPath&&index===0)?0:-1" :search-result="Boolean(search.trim())" :recent="isRecent(item.modified)" :icon="entryIcon(item)" :type="entryType(item)" :date="dateLabel(item.modified)" :size-label="item.directory?'—':formatBytes(item.size)" :preview-url="previewHref(item)" :thumbnail-url="thumbnailHref(item)" :parts="highlightParts(item.name)" @select="selectRow" @open="openEntry" @navigate="navigate" @menu="openRowMenu" @key="onRowKey" @table="(item,trigger)=>openTable(item.path,trigger)" @dragstart="(event,entry)=>event.dataTransfer?.setData('application/x-lan-copy-path',entry.path)" @dragover="(event,entry)=>internalDragOver(event,entry.path)" @dragleave="internalDragLeave" @drop="(event,entry)=>internalDrop(event,entry.path)" />
         </div>
-        <EmptyState :loaded="hasLoaded" loading-title="正在读取文件列表" :empty-title="search.trim()?'没有匹配的文件或文件夹':'这个文件夹还是空的'" empty-description="将其他位置的文件移动到这里，或拖入文件上传" icon="▱" :hidden="visibleItems.length>0||Boolean(loadError)" />
+        <EmptyState :loaded="hasLoaded" loading-title="正在读取文件列表" :empty-title="search.trim()?'没有匹配的文件或文件夹':'这个文件夹还是空的'" :empty-description="protectedDirectory ? '版本由备份任务写入' : '将其他位置的文件移动到这里，或拖入文件上传'" icon="▱" :hidden="visibleItems.length>0||Boolean(loadError)" />
         <p v-if="loadError" class="file-meta" role="alert">{{ loadError }}</p>
-        <p class="explorer-hint"><span>拖入文件或文件夹上传到当前文件夹 · 拖动已共享内容到文件夹即可移动</span><span id="entrySummary" aria-live="polite">{{ summary }}</span></p>
+        <p class="explorer-hint"><span>{{ protectedDirectory ? '此目录由备份任务管理，可浏览和下载' : '拖入文件或文件夹上传到当前文件夹 · 拖动已共享内容到文件夹即可移动' }}</span><span id="entrySummary" aria-live="polite">{{ summary }}</span></p>
       </template>
     </div>
     <div class="upload-drop-message" aria-hidden="true">松开文件或文件夹，上传到当前文件夹</div>

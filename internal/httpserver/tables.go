@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"lan-copy/internal/filestore"
 	"lan-copy/internal/tablestore"
 )
 
@@ -144,6 +145,10 @@ func (s *Server) setTableMark(w http.ResponseWriter, r *http.Request) {
 	}
 	if request.Marked == nil {
 		writeError(w, http.StatusBadRequest, "表格标记参数无效")
+		return
+	}
+	if protected, _ := s.files.Protection(request.Path); protected {
+		filesystemError(w, filestore.ErrProtected)
 		return
 	}
 	if err := s.tables.SetMark(r.Context(), request.Path, *request.Marked); err != nil {
@@ -289,6 +294,10 @@ func decodeTableJSON(w http.ResponseWriter, r *http.Request, target any) error {
 }
 
 func tableHTTPError(w http.ResponseWriter, err error) {
+	if errors.Is(err, filestore.ErrProtected) {
+		filesystemError(w, err)
+		return
+	}
 	var maxBytes *http.MaxBytesError
 	switch {
 	case errors.As(err, &maxBytes):

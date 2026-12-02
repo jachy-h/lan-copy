@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { requestJSON } from '../api/client'
 
-interface Entry { name: string; path: string; directory: boolean }
-interface TreeRow { key: string; label: string; path: string; depth: number; directory: boolean; status?: 'loading' | 'error' | 'empty'; error?: string }
-const props = defineProps<{ activePath: string | null; directoriesOnly?: boolean; label?: string }>()
+interface Entry { name: string; path: string; directory: boolean; protected?: boolean }
+interface TreeRow { key: string; label: string; path: string; depth: number; directory: boolean; protected?: boolean; status?: 'loading' | 'error' | 'empty'; error?: string }
+const props = defineProps<{ activePath: string | null; directoriesOnly?: boolean; unprotectedOnly?: boolean; label?: string }>()
 const emit = defineEmits<{ navigate: [path: string]; open: [path: string, trigger: HTMLElement] }>()
 
 const entries = ref(new Map<string, Entry[]>())
@@ -30,14 +30,14 @@ const rows = computed<TreeRow[]>(() => {
       return
     }
     const items = [...(entries.value.get(path) || [])]
-      .filter(item => item.directory || !props.directoriesOnly)
+      .filter(item => (item.directory || !props.directoriesOnly) && (!props.unprotectedOnly || !item.protected))
       .sort((a, b) => a.directory !== b.directory ? (a.directory ? -1 : 1) : collator.compare(a.name, b.name))
     if (!items.length) {
       result.push({ key: `${path}::empty`, label: '空文件夹', path, depth, directory: true, status: 'empty' })
       return
     }
     for (const item of items) {
-      result.push({ key: item.path, label: item.name, path: item.path, depth, directory: item.directory })
+      result.push({ key: item.path, label: item.name, path: item.path, depth, directory: item.directory, protected: item.protected })
       if (item.directory) append(item.path, depth + 1)
     }
   }
@@ -126,6 +126,7 @@ defineExpose({ refresh, reveal })
       <button v-else class="tree-label" type="button" :title="row.path || '全部文件'" @click="activate(row, $event.currentTarget as HTMLElement)">
         <span class="tree-icon" :class="{ 'tree-folder': row.directory }" aria-hidden="true">{{ row.directory ? '▱' : (row.label.split('.').pop()?.slice(0, 3) || '文件') }}</span>
         <span class="tree-name">{{ row.label }}</span>
+        <span v-if="row.protected && row.directory" class="file-tag protection-tag">保护</span>
       </button>
     </div>
   </div>

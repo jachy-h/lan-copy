@@ -6,8 +6,8 @@ Docker integration checks. It is not part of the Lan Copy binary.
 ```bash
 cd scripts/plugin-example
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o plugin-server .
-docker build -t lan-copy-demo-plugin:1.0 .
-docker save lan-copy-demo-plugin:1.0 | gzip > /tmp/lan-copy-demo-plugin.tar.gz
+docker build -t lan-copy-demo-plugin:1.0.5 .
+docker save lan-copy-demo-plugin:1.0.5 | gzip > /tmp/lan-copy-demo-plugin.tar.gz
 ```
 
 On an amd64 Docker host use `GOARCH=amd64`. Do not commit the built

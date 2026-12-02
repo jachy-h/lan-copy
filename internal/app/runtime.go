@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"lan-copy/internal/backup"
 	"lan-copy/internal/deploytoken"
 	"lan-copy/internal/desktop"
 	"lan-copy/internal/httpserver"
@@ -126,8 +127,14 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 	if err := tables.LoadMarks(components.DataDir); err != nil {
 		log.Fatalf("加载表格标记失败: %v", err)
 	}
+	backups, err := backup.New(components.Files, components.UploadResources, components.DataDir)
+	if err != nil {
+		log.Fatalf("加载备份设置失败: %v", err)
+	}
+	defer backups.Close()
 	service := httpserver.New(httpserver.Config{
-		Dir: components.Dir, DataDir: components.DataDir,
+		Backup: backups,
+		Dir:    components.Dir, DataDir: components.DataDir,
 		Files: components.Files, Tables: tables, Texts: components.Texts,
 		UploadResources: components.UploadResources, UploadPreflight: components.UploadPreflight,
 		Releases: components.Releases, Web: webRoot, AirDev: *airDev,
@@ -166,6 +173,7 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 	go func() {
 		serveErrors <- httpServer.Serve(listener)
 	}()
+	backups.Start()
 	if pluginManager != nil {
 		pluginManager.StartBackground()
 	}

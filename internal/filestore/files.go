@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 )
@@ -88,6 +89,9 @@ func (s *Store) OpenRegular(name string) (*os.File, fs.FileInfo, error) {
 func (s *Store) DeleteFile(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriteLocked(name, true); err != nil {
+		return err
+	}
 	resolved, err := s.Path(name)
 	if err != nil {
 		return err
@@ -121,6 +125,9 @@ func (s *Store) Preflight(destination string, roots []string) ([]string, error) 
 	}
 	conflicts := make([]string, 0)
 	for _, root := range roots {
+		if err := s.checkWriteLocked(path.Join(destination, root), true); err != nil {
+			return nil, err
+		}
 		_, statErr := os.Lstat(filepath.Join(target, filepath.FromSlash(root)))
 		if statErr == nil {
 			conflicts = append(conflicts, root)
@@ -132,6 +139,9 @@ func (s *Store) Preflight(destination string, roots []string) ([]string, error) 
 }
 
 func (s *Store) destinationLocked(destination string) (string, error) {
+	if err := s.checkWriteLocked(destination, false); err != nil {
+		return "", err
+	}
 	target, err := s.Path(destination)
 	if err != nil {
 		return "", err

@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 )
 
@@ -24,7 +25,12 @@ func (s *Store) Commit(stage, destination string, roots []string, allowed map[st
 			return nil, fs.ErrInvalid
 		}
 	}
-	target, err := s.Path(destination)
+	for _, root := range roots {
+		if err := s.checkWriteLocked(path.Join(destination, root), true); err != nil {
+			return nil, err
+		}
+	}
+	target, err := s.destinationLocked(destination)
 	if err != nil {
 		return nil, err
 	}

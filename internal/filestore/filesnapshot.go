@@ -68,6 +68,9 @@ func (s *Store) UpdateFile(name string, maxBytes int64, fn func([]byte) ([]byte,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriteLocked(name, true); err != nil {
+		return FileSnapshot{}, err
+	}
 	current, err := s.snapshotFileLocked(name, maxBytes)
 	if err != nil {
 		return FileSnapshot{}, err
@@ -124,6 +127,9 @@ func (s *Store) replaceFileLocked(name string, data []byte) error {
 func (s *Store) WriteFile(name string, data []byte) (FileSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriteLocked(name, true); err != nil {
+		return FileSnapshot{}, err
+	}
 	if name == "" || strings.Contains(name, "\\") || path.Clean(name) != name || strings.HasPrefix(name, "/") {
 		return FileSnapshot{}, fs.ErrInvalid
 	}
@@ -193,6 +199,9 @@ func (s *Store) WriteFile(name string, data []byte) (FileSnapshot, error) {
 func (s *Store) CreateFile(name string, data []byte) (FileSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriteLocked(name, true); err != nil {
+		return FileSnapshot{}, err
+	}
 	if name == "" || strings.Contains(name, "\\") {
 		return FileSnapshot{}, fs.ErrInvalid
 	}

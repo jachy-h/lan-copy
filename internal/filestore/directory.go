@@ -21,12 +21,14 @@ var ErrNonEmpty = errors.New("directory contains content")
 var ErrUnknownAction = errors.New("unknown file action")
 
 type Entry struct {
-	Name        string    `json:"name"`
-	Path        string    `json:"path"`
-	Directory   bool      `json:"directory"`
-	Size        int64     `json:"size"`
-	Modified    time.Time `json:"modified"`
-	PreviewType string    `json:"previewType"`
+	Protected         bool      `json:"protected,omitempty"`
+	ContainsProtected bool      `json:"containsProtected,omitempty"`
+	Name              string    `json:"name"`
+	Path              string    `json:"path"`
+	Directory         bool      `json:"directory"`
+	Size              int64     `json:"size"`
+	Modified          time.Time `json:"modified"`
+	PreviewType       string    `json:"previewType"`
 }
 
 type Mutation struct {
@@ -103,7 +105,8 @@ func (s *Store) ListDirectory(ctx context.Context, name, query string, limit int
 			return err
 		}
 		if (info.IsDir() || info.Mode().IsRegular()) && (query == "" || strings.Contains(strings.ToLower(entry.Name()), query)) {
-			result = append(result, Entry{Name: entry.Name(), Path: sharedName, Directory: info.IsDir(), Size: info.Size(), Modified: info.ModTime()})
+			protected, contains := s.Protection(sharedName)
+			result = append(result, Entry{Protected: protected, ContainsProtected: contains, Name: entry.Name(), Path: sharedName, Directory: info.IsDir(), Size: info.Size(), Modified: info.ModTime()})
 		}
 		if query == "" && entry.IsDir() {
 			return filepath.SkipDir
@@ -131,6 +134,9 @@ func (s *Store) MutateDirectory(action string, input Mutation, onPartial func())
 	}
 	if IsHiddenMetadata(input.Path) {
 		return MutationResult{}, fs.ErrInvalid
+	}
+	if err := s.checkWriteLocked(input.Path, action != "mkdir"); err != nil {
+		return MutationResult{}, err
 	}
 	switch action {
 	case "mkdir", "move", "rename":
@@ -161,6 +167,9 @@ func (s *Store) MutateDirectory(action string, input Mutation, onPartial func())
 		relative := path.Join(input.Destination, name)
 		if action == "mkdir" {
 			relative = path.Join(input.Path, name)
+		}
+		if err := s.checkWriteLocked(relative, true); err != nil {
+			return MutationResult{}, err
 		}
 		if action != "mkdir" && (relative == input.Path || strings.HasPrefix(relative, input.Path+"/")) {
 			return MutationResult{}, ErrSelfMove

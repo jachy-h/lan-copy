@@ -17,13 +17,13 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const version = "1.0.5"
 
 const manifest = `{
   "schemaVersion": 1,
   "id": "demo-plugin",
   "name": "Demo Plugin",
-  "version": "1.0.0",
+  "version": "1.0.5",
   "description": "Minimal Lan Copy plugin protocol example",
   "protocolVersion": "1.0",
   "runtime": "http",

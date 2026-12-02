@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"lan-copy/internal/backup"
 	"lan-copy/internal/deploytoken"
 	"lan-copy/internal/desktop"
 	"lan-copy/internal/filestore"
@@ -29,6 +30,7 @@ type fileInfo struct {
 }
 
 type Config struct {
+	Backup                                 *backup.Service
 	AirDev                                 bool
 	Dir, DataDir, Version, UpdatePublicKey string
 	DeployAuth                             *deploytoken.Store
@@ -49,6 +51,7 @@ type Config struct {
 
 // Server owns HTTP state; persistent state and its locks live in components.
 type Server struct {
+	backup            *backup.Service
 	airDev            bool
 	printing          *printing.Service
 	plugins           *plugin.Manager
@@ -103,6 +106,7 @@ func New(config Config) *Server {
 		system = processstats.New()
 	}
 	return &Server{
+		backup:     config.Backup,
 		airDev:     config.AirDev,
 		deployAuth: config.DeployAuth,
 		printing:   config.Printing,
