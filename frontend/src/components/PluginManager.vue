@@ -675,7 +675,7 @@ onBeforeUnmount(() => {
           </div>
           <button class="secondary" type="button" @click="copySnippet(uiSnippet, 'Web 界面声明示例')">复制</button>
         </div>
-        <pre class="plugin-code">{{ uiSnippet }}</pre>
+        <pre class="plugin-code" tabindex="0">{{ uiSnippet }}</pre>
         <p class="plugin-step-hint">入口固定为 <code>/plugin-app/&lt;插件ID&gt;/</code>。例如插件 ID 是 <code>invoice-ocr</code>，局域网设备访问 <code>http://&lt;lan-copy&gt;/plugin-app/invoice-ocr/</code>；省略 <code>ui</code> 表示没有界面。</p>
         <ul class="plugin-event-notes">
           <li><code>ui.path</code> 是界面在容器内的挂载路径，默认 <code>/</code>；必须以 <code>/</code> 开头，不能包含 <code>..</code>、查询串或片段。</li>
@@ -693,15 +693,15 @@ onBeforeUnmount(() => {
           </div>
           <button class="secondary" type="button" @click="copySnippet(tableQuerySnippet + '\n\n' + tableUpdateSnippet, '智能表格对接示例')">复制</button>
         </div>
-        <pre class="plugin-code">{{ tableEnvSnippet }}</pre>
+        <pre class="plugin-code" tabindex="0">{{ tableEnvSnippet }}</pre>
         <div class="plugin-event-grid">
           <div class="plugin-event-subcard">
             <h4>查询</h4>
-            <pre class="plugin-code">{{ tableQuerySnippet }}</pre>
+            <pre class="plugin-code" tabindex="0">{{ tableQuerySnippet }}</pre>
           </div>
           <div class="plugin-event-subcard">
             <h4>原子更新</h4>
-            <pre class="plugin-code">{{ tableUpdateSnippet }}</pre>
+            <pre class="plugin-code" tabindex="0">{{ tableUpdateSnippet }}</pre>
           </div>
         </div>
         <ul class="plugin-event-notes">
@@ -745,7 +745,7 @@ onBeforeUnmount(() => {
             <button class="secondary" type="button" @click="copySnippet(manifestSnippet, 'Manifest 片段')">复制</button>
           </div>
           <p>在镜像 Manifest 中声明要接收的事件和端点。省略 <code>events</code> 表示不接收任何推送，旧插件无需改动。</p>
-          <pre class="plugin-code">{{ manifestSnippet }}</pre>
+          <pre class="plugin-code" tabindex="0">{{ manifestSnippet }}</pre>
           <p class="plugin-step-hint">订阅支持精确类型（<code>file.uploaded</code>）、单层通配（<code>file.*</code>、<code>folder.*</code>、<code>text.*</code>）和全局通配 <code>*</code>，最多 32 项。</p>
         </section>
 
@@ -755,7 +755,7 @@ onBeforeUnmount(() => {
             <button class="secondary" type="button" @click="copySnippet(envelopeSnippet, '事件格式')">复制</button>
           </div>
           <p>实现 <code>POST /events</code>，读取请求体并以 2xx 响应。Lan Copy 会带上事件类型、事件 ID、时间戳和签名头。</p>
-          <pre class="plugin-code">{{ envelopeSnippet }}</pre>
+          <pre class="plugin-code" tabindex="0">{{ envelopeSnippet }}</pre>
           <p class="plugin-step-hint">默认超时 5 秒，最多尝试 3 次；网络错误、超时、<code>429</code> 和 <code>5xx</code> 会重试，其余 <code>4xx</code> 立即丢弃。请按 <code>id</code> 做幂等处理。</p>
         </section>
       </div>
@@ -768,7 +768,7 @@ onBeforeUnmount(() => {
           </div>
           <button class="secondary" type="button" @click="copySnippet(verifySnippet, '签名校验示例')">复制</button>
         </div>
-        <pre class="plugin-code">{{ verifySnippet }}</pre>
+        <pre class="plugin-code" tabindex="0">{{ verifySnippet }}</pre>
         <ul class="plugin-event-notes">
           <li>签名是 <code>HMAC-SHA256(timestamp + "." + 原始请求体)</code>，请求头格式为 <code>v1=&lt;hex&gt;</code>。</li>
           <li>建议校验时间戳在 5 分钟内，并使用常量时间比较。</li>

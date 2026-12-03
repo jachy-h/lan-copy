@@ -98,6 +98,7 @@ describe('image saving', () => {
   })
 
   it('downloads through a temporary object URL', () => {
+    vi.useFakeTimers()
     const anchor = { href: '', download: '', rel: '', style: { display: '' }, click: vi.fn(), remove: vi.fn() }
     const document = {
       createElement: vi.fn(() => anchor),
@@ -112,7 +113,9 @@ describe('image saving', () => {
     expect(anchor.href).toBe('blob:image')
     expect(anchor.download).toBe('截图.png')
     expect(anchor.click).toHaveBeenCalled()
+    vi.runAllTimers()
     expect(anchor.remove).toHaveBeenCalled()
+    vi.useRealTimers()
   })
 })
 

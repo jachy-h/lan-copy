@@ -61,13 +61,15 @@ make frontend-check # npm ci、类型检查、前端测试、Vite 构建与产�
 make frontend-sync # 重新生成前端 bundle 并同步到 web/ / rebuild and sync the frontend bundle into web/
 make frontend-release # 发布构建使用：校验、构建并同步前端 / release frontend pipeline
 make frontend-dev   # 启动 Vite 页面并代理到本机 Go 服务 / run Vite pages with a proxy to Go
+make dev            # 同时启动 Air 后端与 Vite 前端，Ctrl-C 统一停止 / run both with Air and Vite
+make dev-stop       # 停止 make dev 启动的前后端进程 / stop the services started by make dev
 ```
 
 `frontend/` 是人工维护的 Vue/TypeScript 源码，`web/` 保存由 Vite 生成并提交的生产资源。内网空间、设置、碎片快传、打印队列、插件服务、分享/状态与独立预览入口均由 Vue 管理。日常单独构建 Go 的 `go build .` 使用已提交的静态资源，不要求 Node.js；发布构建 `make build` 会自动安装前端依赖、运行类型检查和测试、构建前端并同步嵌入资源，再打包 Go 制品，因此需要 Node.js/npm。剩余人工验收见 [v0.5.0 实施进度](v0.5.0-progress.md)。
 
 内网空间 `/` 与碎片快传 `/transfer-text` 共用 `src/pages/app.ts` 和 `App.vue`，以 History API 在同一 SPA 中切换；`/transfer.html` 是碎片快传的静态页面入口，直接返回同一页面骨架，不再做 HTTP 跳转；两个 HTML 构建入口保留初始加载骨架。公共顶栏、页脚和预览弹窗位于 `src/components/`，分享/状态浮层共用 `src/composables/usePopover.ts`。导航保留文本草稿及文件夹地址；页面卸载清理 SSE、请求、定时器和右键菜单注册。目录树由 `FileTree.vue` 共享给内网空间侧栏和碎片转存弹窗。碎片快传的 `FragmentTransfer.vue` 管理文字和图片的混合发布、纯文本编辑、到期显示、瀑布流卡片、长文展开、粘贴/拖拽上传及删除；已发布文字仍按轻量 Markdown 子集渲染；`FragmentSaveDialog.vue` 通过 `/api/filesystem` 选择目录并调用 `/api/texts/{id}/save` 转存。`preview.html` 继续作为独立预览入口。
-本地开发时先以 `go run . -listen :8080` 启动服务，再运行 `make frontend-dev`；Vite 默认代理到 `http://127.0.0.1:8080`，可用 `LAN_COPY_PROXY` 指定其他 Go 地址。开发代理会把同源动作请求的 Origin 规范到 Go 目标，不影响生产访问策略。
-Run `go run . -listen :8080` before `make frontend-dev`. Vite proxies to `http://127.0.0.1:8080` by default; set `LAN_COPY_PROXY` to use another Go instance. The dev proxy normalizes action request Origins to the Go target without changing production access policy.
+本地联调直接运行 `make dev`：它在同一终端启动 Air 后端（`http://127.0.0.1:8080`）和 Vite 前端，并原样转发双方输出；按 Ctrl-C 会连同 Air 编译出的进程和 Vite 子进程一起停止。终端被关闭或需要从别处清理时执行 `make dev-stop`。`make dev` 会检查 `air`、`frontend/node_modules` 和 8080 端口，缺少依赖或端口被占用时提示修复方式。也可继续手工先运行 `air`、再运行 `make frontend-dev`；Vite 默认代理到 `http://127.0.0.1:8080`，可用 `LAN_COPY_PROXY` 指定其他 Go 地址。开发代理会把同源动作请求的 Origin 规范到 Go 目标，不影响生产访问策略。
+Run `make dev` for local integration: it starts the Air backend (`http://127.0.0.1:8080`) and the Vite frontend in one terminal and forwards both outputs; Ctrl-C stops Air and its compiled child plus the Vite processes. If the terminal was closed, run `make dev-stop` to clean up. `make dev` checks for `air`, `frontend/node_modules`, and port 8080, and prints the fix when something is missing. The manual `air` then `make frontend-dev` workflow still works; Vite proxies to `http://127.0.0.1:8080` by default, and `LAN_COPY_PROXY` selects another Go address. The dev proxy normalizes action request Origins to the Go target without changing production access policy.
 `frontend/` contains manually maintained Vue/TypeScript sources; `web/` contains the Vite-generated production assets committed with the source. Shared files, settings, text transfer, sharing/status controls, and standalone preview are managed by Vue pages. A standalone `go build .` uses the committed assets and does not need Node.js. The release command `make build` automatically installs frontend dependencies, runs type checks and tests, builds the frontend, syncs its embedded assets, and then packages the Go binaries; it requires Node.js/npm. Remaining manual checks are tracked in [the v0.5.0 progress record](v0.5.0-progress.md).
 
 Windows 下也可使用 `build.bat` / On Windows you can also use `build.bat`：

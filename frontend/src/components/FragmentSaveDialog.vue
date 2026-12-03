@@ -118,7 +118,7 @@ watch(() => [props.open, props.item?.id], () => {
 </script>
 
 <template>
-  <AppDialog :open="open && Boolean(item)" dialog-class="fs-dialog fragment-save-dialog" labelledby="fragmentSaveTitle" :close-on-backdrop="!pending" @update:open="emit('update:open', $event)">
+  <AppDialog :open="open && Boolean(item)" dialog-class="fs-dialog fragment-save-dialog" labelledby="fragmentSaveTitle" :close-on-backdrop="false" @update:open="emit('update:open', $event)">
     <form class="fragment-save-form" @submit.prevent="save">
       <h2 id="fragmentSaveTitle">存入内网空间</h2>
       <p class="file-meta fragment-save-intro">将{{ itemLabel }}保存为普通共享文件。选择目标文件夹后，可修改文件名。</p>

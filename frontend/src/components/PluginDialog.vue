@@ -12,11 +12,16 @@ const element = ref<HTMLDialogElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
 const loaded = ref(false)
 let finished = false
+let historyPushed = false
 
 function close() {
   if (finished) return
+  const cleanHistory = historyPushed && history.state?.lanCopyPluginDialog
+  historyPushed = false
   element.value?.close()
+  if (cleanHistory) { try { history.back() } catch {} }
 }
+function onPopState() { if (finished) return; historyPushed = false; element.value?.close() }
 
 function onClose() {
   if (finished) return
@@ -41,17 +46,22 @@ function onMessage(event: MessageEvent) {
     finished = true
     emit('complete', message, data.refresh !== false)
     element.value?.close()
+    if (historyPushed && history.state?.lanCopyPluginDialog) { historyPushed = false; history.back() }
   }
 }
 
 onMounted(async () => {
-  window.addEventListener('message', onMessage)
+  window.addEventListener('message', onMessage); window.addEventListener('popstate', onPopState)
   await nextTick()
-  if (element.value && !element.value.open) element.value.showModal()
+  if (element.value && !element.value.open) {
+    element.value.showModal()
+    history.pushState({ ...(history.state || {}), lanCopyPluginDialog: true }, '', location.href)
+    historyPushed = true
+  }
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('message', onMessage)
+  window.removeEventListener('message', onMessage); window.removeEventListener('popstate', onPopState)
   if (element.value?.open) element.value.close()
 })
 </script>

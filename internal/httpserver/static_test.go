@@ -32,3 +32,12 @@ func TestStaticCachePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticManifestContentType(t *testing.T) {
+	handler := StaticFiles(fstest.MapFS{"logo/manifest.webmanifest": {Data: []byte("{}")}})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "/logo/manifest.webmanifest", nil))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/manifest+json; charset=utf-8" {
+		t.Fatalf("status=%d type=%q", w.Code, w.Header().Get("Content-Type"))
+	}
+}

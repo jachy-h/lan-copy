@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { dismissUpload, minimizeUpload, uploadProgress as transfer } from '../upload/progress'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { cancelActiveUpload, dismissUpload, minimizeUpload, uploadProgress as transfer } from '../upload/progress'
 
 const dialog = ref<HTMLElement | null>(null)
 const active = computed(() => transfer.phase === 'reading' || transfer.phase === 'uploading' || transfer.phase === 'processing')
+const cancellable = computed(() => transfer.phase === 'reading' || transfer.phase === 'uploading')
 const titles = { idle: '', reading: '准备上传', uploading: '正在传输文件', processing: '处理上传结果', complete: '上传完成', error: '上传失败', cancelled: '上传已取消' } as const
 const title = computed(() => titles[transfer.phase])
 const percent = computed(() => transfer.progress === null ? '' : `${transfer.progress}%`)
@@ -34,6 +35,10 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 ** unit).toFixed(1)} ${['B', 'KB', 'MB', 'GB', 'TB'][unit]}`
 }
 function collapse() { active.value ? minimizeUpload() : dismissUpload() }
+function retry() { window.dispatchEvent(new Event('lan-copy:upload-retry')) }
+function beforeUnload(event: BeforeUnloadEvent) { if (!active.value) return; event.preventDefault(); event.returnValue = '' }
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 watch(() => transfer.open, async open => {
   if (!open) return
   await nextTick()
@@ -66,6 +71,8 @@ watch(() => transfer.open, async open => {
         <span v-else class="transfer-progress-fill" :style="{ width: `${transfer.progress}%` }"></span>
       </div>
       <footer class="transfer-dialog-meta" aria-live="polite"><span>{{ meta }}</span><strong>{{ status }}</strong></footer>
+      <button v-if="cancellable" class="transfer-dialog-cancel" type="button" @click="cancelActiveUpload">取消上传</button>
+      <button v-else-if="transfer.phase === 'error' && transfer.retryable" class="transfer-dialog-retry" type="button" @click="retry">重试上传</button>
     </section>
   </Teleport>
 </template>

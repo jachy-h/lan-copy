@@ -87,7 +87,7 @@ describe('ImageViewerDialog', () => {
     await flushPromises()
     await wrapper.get('.image-viewer-save').trigger('click')
     await flushPromises()
-    expect(wrapper.get('.image-viewer-hint').text()).toBe('已开始保存图片')
+    expect(wrapper.get('.image-viewer-hint').text()).toBe('已下载图片，可在“文件”中查看；长按图片也可存入相册')
   })
 
   it('shows save failures inside the viewer', async () => {

@@ -3,6 +3,7 @@ export const MAX_ZOOM = 6
 export const ZOOM_STEP = 1.5
 export const DOUBLE_TAP_ZOOM = 2.5
 
+export interface ImageViewerItem { src: string; alt?: string; filename?: string; mime?: string; file?: File | null }
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
@@ -136,7 +137,8 @@ export function downloadFile(file: File, options: DownloadOptions = {}) {
   anchor.style.display = 'none'
   doc.body.append(anchor)
   ;(options.click ?? (element => element.click()))(anchor)
-  anchor.remove()
+  // iOS Safari may cancel a download when the anchor is removed in the same task.
+  setTimeout(() => anchor.remove(), 0)
   // Give the browser a moment to start reading the blob before releasing it.
   setTimeout(() => revoke(url), 30000)
 }

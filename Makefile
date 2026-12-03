@@ -33,7 +33,7 @@ WINDOWS_ARTIFACTS := $(addprefix $(DIST_DIR)/Lan-Copy-Windows-,$(addsuffix .zip,
 MACOS_ARTIFACTS := $(DIST_DIR)/Lan-Copy-macOS-Apple-Silicon.tar.gz
 SOURCES := Makefile go.mod go.sum $(wildcard *.go) $(shell find internal -type f) $(shell find web -type f) $(shell find frontend -type f ! -path 'frontend/node_modules/*') $(wildcard docs/*) $(wildcard scripts/*) $(wildcard scripts/update-manifest/*) README.md README.en.md $(wildcard release-assets/*) $(wildcard release-assets/*/*)
 
-.PHONY: all build publish deploy artifacts windows macos checksums require-macos homebrew homebrew-check release-test test browser-test frontend-check frontend-build frontend-sync frontend-release frontend-dev deploytoken clean dist-clean FORCE
+.PHONY: all build publish deploy artifacts windows macos checksums require-macos homebrew homebrew-check release-test test browser-test frontend-check frontend-build frontend-sync frontend-release frontend-dev dev dev-stop deploytoken clean dist-clean FORCE
 
 FORCE:
 
@@ -177,6 +177,13 @@ frontend-release:
 
 frontend-dev:
 	cd frontend && npm run dev -- --host
+
+# 同时启动 Air 后端与 Vite 前端；Ctrl-C 或 make dev-stop 统一停止。
+dev:
+	@node scripts/dev.mjs
+
+dev-stop:
+	@node scripts/dev.mjs --stop
 
 deploytoken:
 	@python3 scripts/deploy_token.py $(if $(ROTATE),--rotate,)

@@ -18,7 +18,21 @@ export class ApiError extends Error {
 export async function requestJSON<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
-  const response = await fetch(path, { ...init, headers })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers,
+      signal: init.signal ?? AbortSignal.timeout(30000),
+    })
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
+    if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+      throw new ApiError('请求超时，请检查网络后重试', 0, {})
+    }
+    if (cause instanceof TypeError) throw new ApiError('网络连接中断，请检查局域网连接后重试', 0, {})
+    throw cause
+  }
   const body: unknown = await response.json().catch(() => ({}))
   if (!response.ok) {
     const errorBody = isRecord(body) ? body as ApiErrorBody : {}

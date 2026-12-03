@@ -10,6 +10,9 @@
 | `favicon-16x16.svg` | 16x16 | 小尺寸图标，用于 favicon |
 | `favicon-32x32.svg` | 32x32 | 中等尺寸图标，用于 favicon |
 | `logo-192x192.svg` | 192x192 | 大尺寸图标，用于高分辨率显示 |
+| `apple-touch-icon.png` | 180x180 | iOS/iPadOS 添加到主屏幕图标 |
+| `icon-192.png` / `icon-512.png` | 192x192 / 512x512 | Web App Manifest 图标 |
+| `manifest.webmanifest` | — | 主屏幕 Web App 配置 |
 
 ## 设计理念
 

@@ -173,7 +173,7 @@ function toggleLogAutoRefresh() {
     clearInterval(logTimer)
     logTimer = undefined
   }
-  if (autoRefreshLogs.value) logTimer = setInterval(() => { void loadLogs() }, 2000)
+  if (autoRefreshLogs.value) logTimer = setInterval(() => { if (!document.hidden) void loadLogs() }, 2000)
 }
 
 function close() { dialogEl.value?.close() }
@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else-if="tab === 'manifest'" class="plugin-detail-panel">
-        <pre class="plugin-manifest">{{ manifestJSON }}</pre>
+        <pre class="plugin-manifest" tabindex="0">{{ manifestJSON }}</pre>
       </section>
     </div>
 

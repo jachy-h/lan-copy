@@ -23,9 +23,11 @@ const props = withDefaults(defineProps<{
   file?: File | null
   showHeader?: boolean
   showClose?: boolean
+  hasPrev?: boolean
+  hasNext?: boolean
   headingId?: string
-}>(), { alt: '', filename: '', mime: '', file: null, showHeader: true, showClose: false, headingId: 'fragmentImagePreviewTitle' })
-const emit = defineEmits<{ close: [] }>()
+}>(), { alt: '', filename: '', mime: '', file: null, showHeader: true, showClose: false, hasPrev: false, hasNext: false, headingId: 'fragmentImagePreviewTitle' })
+const emit = defineEmits<{ close: []; prev: []; next: [] }>()
 
 const stage = ref<HTMLElement | null>(null)
 const image = ref<HTMLImageElement | null>(null)
@@ -177,6 +179,17 @@ function onPointerMove(event: PointerEvent) {
 
 function onPointerUp(event: PointerEvent) {
   if (!pointers.delete(event.pointerId)) return
+  if (!dragged && tapStart && event.pointerType !== 'mouse' && scale.value <= 1.001) {
+    const dx = event.clientX - tapStart.x, dy = event.clientY - tapStart.y
+    const elapsed = Date.now() - tapStart.time
+    if (dy > 90 && Math.abs(dx) < 60 && elapsed < 900) { tapStart = null; pointers.clear(); emit('close'); return }
+    if (elapsed < 700 && Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      tapStart = null; pointers.clear()
+      if (dx > 0 && props.hasPrev) emit('prev')
+      else if (dx < 0 && props.hasNext) emit('next')
+      return
+    }
+  }
   if (pointers.size === 1) {
     const remaining = [...pointers.values()][0]
     panStart = { x: remaining.x, y: remaining.y, offset: { ...offset.value } }
@@ -223,6 +236,8 @@ function onDoubleClick(event: MouseEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowLeft' && props.hasPrev) { event.preventDefault(); emit('prev'); return }
+  if (event.key === 'ArrowRight' && props.hasNext) { event.preventDefault(); emit('next'); return }
   if (event.key === '+' || event.key === '=') { event.preventDefault(); zoomIn() }
   else if (event.key === '-' || event.key === '_') { event.preventDefault(); zoomOut() }
   else if (event.key === '0') { event.preventDefault(); resetView() }
@@ -297,7 +312,7 @@ async function save() {
     const file = prepared.value ?? await prepareTask ?? await loadFileNow()
     const result = await saveImageFile(file, { preferShare: isMobileDevice() })
     if (result === 'shared') setSaveStatus('已打开分享面板，可保存到相册')
-    else if (result === 'downloaded') setSaveStatus('已开始保存图片')
+    else if (result === 'downloaded') setSaveStatus(isMobileDevice() ? '已下载图片，可在“文件”中查看；长按图片也可存入相册' : '已开始下载图片')
   } catch {
     setSaveStatus('保存失败，请长按图片选择保存', true)
   } finally {
@@ -366,6 +381,7 @@ onBeforeUnmount(() => {
         <button class="image-viewer-zoom-reset" type="button" :aria-label="zoomed ? '恢复适应大小' : '当前已适应窗口'" :title="zoomed ? '恢复适应大小' : '已适应窗口'" :disabled="!zoomed" @click="resetView">{{ zoomLabel }}</button>
         <button class="image-viewer-zoom-in" type="button" aria-label="放大" title="放大" :disabled="scale >= MAX_ZOOM" @click="zoomIn">＋</button>
       </div>
+      <div v-if="hasPrev || hasNext" class="image-viewer-nav" role="group" aria-label="图片切换"><button type="button" aria-label="上一张" title="上一张" :disabled="!hasPrev" @click="emit('prev')">‹</button><button type="button" aria-label="下一张" title="下一张" :disabled="!hasNext" @click="emit('next')">›</button></div>
       <p class="image-viewer-hint" :class="{ 'image-viewer-status': saveStatus, error: saveStatusError }" role="status">{{ saveStatus || '双指缩放 · 双击放大 · 长按图片保存' }}</p>
       <button class="primary image-viewer-save" type="button" :disabled="saving" @click="save">{{ saving ? '正在保存…' : '保存图片' }}</button>
     </footer>

@@ -65,7 +65,7 @@ async function loadJobs() {
   } finally {
     readingJobs = false
     jobsLoading.value = false
-    if (!disposed && !offline.value) timer = setTimeout(() => void loadJobs(), pending.value ? 1500 : 5000)
+    if (!disposed && !offline.value && !document.hidden) timer = setTimeout(() => void loadJobs(), pending.value ? 1500 : 5000)
   }
 }
 
@@ -96,9 +96,10 @@ function onDocumentSubmitted(job: Job) {
   void loadJobs()
 }
 function shutdown() { offline.value = true; controller.abort(); clearTimeout(timer) }
+function onVisibility() { if (!disposed && !offline.value && !document.hidden) { clearTimeout(timer); void loadJobs() } }
 function formatTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
-onMounted(() => { void loadPrinters(); void loadJobs(); window.addEventListener('lan-copy:shutdown', shutdown) })
-onBeforeUnmount(() => { disposed = true; controller.abort(); clearTimeout(timer); window.removeEventListener('lan-copy:shutdown', shutdown) })
+onMounted(() => { void loadPrinters(); void loadJobs(); window.addEventListener('lan-copy:shutdown', shutdown); document.addEventListener('visibilitychange', onVisibility) })
+onBeforeUnmount(() => { disposed = true; controller.abort(); clearTimeout(timer); window.removeEventListener('lan-copy:shutdown', shutdown); document.removeEventListener('visibilitychange', onVisibility) })
 </script>
 
 <template>

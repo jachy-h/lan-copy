@@ -43,7 +43,7 @@ onBeforeUnmount(() => { preview?.destroy(); preview = null })
       <a id="previewDownload" class="secondary" :href="downloadHref" :download="title">下载</a>
       <button id="previewClose" class="secondary preview-close" type="button" aria-label="关闭预览" @click="emit('close')">×</button>
     </header>
-    <section v-if="imageMime" id="previewContent" class="preview-content" aria-label="图片内容">
+    <section v-if="imageMime" id="previewContent" class="preview-content" aria-label="图片内容" tabindex="0">
       <img
         ref="imageElement"
         class="preview-image"
@@ -57,7 +57,7 @@ onBeforeUnmount(() => { preview?.destroy(); preview = null })
         @keydown.space.prevent="openImage"
       >
     </section>
-    <section v-else id="previewContent" class="preview-content" aria-label="文件内容"></section>
+    <section v-else id="previewContent" class="preview-content" aria-label="文件内容" tabindex="0"></section>
     <div id="previewFooter" class="preview-footer"></div>
     <ImageViewerDialog
       :open="imageOpen"

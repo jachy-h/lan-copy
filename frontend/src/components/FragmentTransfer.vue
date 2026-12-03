@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { requestJSON } from '../api/client'
 import { copyText, notify } from '../ui/fileUi'
 import { confirm as confirmDialog } from '../ui/dialog'
+import type { ImageViewerItem } from '../ui/imageViewer'
 import { register as registerContextMenu, registerPage as registerPageContextMenu } from '../ui/contextMenu'
 import EmptyState from './EmptyState.vue'
 import FragmentSaveDialog from './FragmentSaveDialog.vue'
@@ -44,6 +45,9 @@ const pendingImages = ref<PendingImage[]>([])
 const savingItem = ref<SharedFragment | null>(null)
 const saveOpen = ref(false)
 const previewImage = ref<PreviewImage | null>(null)
+const previewItems = ref<PreviewImage[]>([])
+const previewIndex = ref(0)
+const viewerItems = computed<ImageViewerItem[]>(() => previewItems.value.map(image => ({ src: image.url, alt: image.alt, filename: image.name, mime: image.mime, file: image.file || null })))
 const now = ref(Date.now())
 const expandedText = ref(new Set<string>())
 const overflowingText = ref(new Set<string>())
@@ -51,6 +55,7 @@ const imageRatios = ref(new Map<string, number>())
 const MAX_TEXT_CHARS = 100000
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_IMAGES_PER_FRAGMENT = 6
+const DRAFT_KEY = 'lan-copy.fragment-draft'
 const isApplePlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') || /Mac OS X/.test(navigator.userAgent || '')
 const saveShortcut = isApplePlatform ? '⌘ + Enter' : 'Ctrl + Enter'
 const charCount = computed(() => Array.from(text.value).length)
@@ -344,21 +349,28 @@ async function copy(content = '') {
 }
 function openSave(item: SharedFragment) { savingItem.value = item; saveOpen.value = true }
 let previewTrigger: HTMLElement | null = null
-function openImagePreview(image: PreviewImage, trigger: HTMLElement) {
+function openImagePreview(image: PreviewImage, trigger: HTMLElement, items: PreviewImage[] = [image], index = 0) {
   previewTrigger = trigger
   previewImage.value = image
+  previewItems.value = items
+  previewIndex.value = index
 }
 function openPendingImagePreview(image: PendingImage, index: number, trigger: HTMLElement) {
   const name = image.file.name || `待发送图片 ${index + 1}`
-  openImagePreview({ url: image.url, alt: name, name, mime: image.file.type, file: image.file }, trigger)
+  const items = pendingImages.value.map((item, position) => ({ url: item.url, alt: item.file.name || `待发送图片 ${position + 1}`, name: item.file.name || `待发送图片 ${position + 1}`, mime: item.file.type, file: item.file }))
+  openImagePreview({ url: image.url, alt: name, name, mime: image.file.type, file: image.file }, trigger, items, index)
 }
 function openPublishedImagePreview(item: SharedFragment, index: number, trigger: HTMLElement) {
-  const image = imageList(item)[index]
+  const images = imageList(item)
+  const image = images[index]
   const name = image?.name || `共享图片 ${index + 1}`
-  openImagePreview({ url: imageURL(item, index), alt: name, name, mime: image?.mime }, trigger)
+  const items = images.map((entry, position) => ({ url: imageURL(item, position), alt: entry.name || `共享图片 ${position + 1}`, name: entry.name || `共享图片 ${position + 1}`, mime: entry.mime }))
+  openImagePreview({ url: imageURL(item, index), alt: name, name, mime: image?.mime }, trigger, items, index)
 }
 function closeImagePreview() {
   previewImage.value = null
+  previewItems.value = []
+  previewIndex.value = 0
   const trigger = previewTrigger
   previewTrigger = null
   void nextTick(() => trigger?.focus())
@@ -394,10 +406,20 @@ function onVisibility() {
 }
 function onShutdown() { stopped.value = true; stopFallback(); if (refreshTimer) clearTimeout(refreshTimer); if (clockTimer) clearInterval(clockTimer); controller?.abort(); eventSource?.close() }
 function onPageHide() { controller?.abort(); eventSource?.close(); stopFallback() }
+function connectEvents() {
+  if (!window.EventSource) { startFallback(); return }
+  eventSource?.close()
+  eventSource = new EventSource('/api/events')
+  eventSource.addEventListener('change', event => { let change: { texts?: boolean }; try { change = JSON.parse((event as MessageEvent).data) } catch { change = { texts: true } }; if (change.texts) scheduleRefresh() })
+  eventSource.onopen = () => { stopFallback(); scheduleRefresh() }
+  eventSource.onerror = startFallback
+}
+function onPageShow(event: PageTransitionEvent) { if (!event.persisted) return; if (!eventSource || eventSource.readyState === EventSource.CLOSED) connectEvents(); else scheduleRefresh() }
 function onResize() {
   if (resizeTimer) clearTimeout(resizeTimer)
   resizeTimer = setTimeout(() => { resizeTimer = undefined; checkTextOverflow() }, 120)
 }
+function beforeUnload(event: BeforeUnloadEvent) { if (!text.value.trim() && !pendingImages.value.length) return; event.preventDefault(); event.returnValue = '' }
 function onTextKey(event: KeyboardEvent) {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void publish() }
 }
@@ -411,8 +433,11 @@ function onRowClick(event: MouseEvent) {
   else if (button.dataset.textAction === 'save') openSave(item)
   else void deleteText(id)
 }
+watch(text, value => { try { value.trim() ? localStorage.setItem(DRAFT_KEY, value) : localStorage.removeItem(DRAFT_KEY) } catch {} })
 const menuCleanup: (() => void)[] = []
 onMounted(() => {
+  try { if (!text.value) text.value = localStorage.getItem(DRAFT_KEY) || '' } catch {}
+  window.addEventListener('beforeunload', beforeUnload)
   const unregisterRows = registerContextMenu('.text-row', contextMenu)
   const unregisterPage = registerPageContextMenu(pageMenu)
   menuCleanup.push(unregisterRows, unregisterPage)
@@ -421,13 +446,8 @@ onMounted(() => {
   window.addEventListener('resize', onResize)
   clockTimer = setInterval(checkExpirations, 60000)
   window.addEventListener('lan-copy:shutdown', onShutdown)
-  window.addEventListener('pagehide', onPageHide, { once: true })
-  if (window.EventSource) {
-    eventSource = new EventSource('/api/events')
-    eventSource.addEventListener('change', event => { let change: { texts?: boolean }; try { change = JSON.parse((event as MessageEvent).data) } catch { change = { texts: true } }; if (change.texts) scheduleRefresh() })
-    eventSource.onopen = () => { stopFallback(); scheduleRefresh() }
-    eventSource.onerror = startFallback
-  } else startFallback()
+  window.addEventListener('pagehide', onPageHide, { once: true }); window.addEventListener('pageshow', onPageShow)
+  connectEvents()
   void document.fonts?.ready.then(checkTextOverflow).catch(() => {})
   void loadTexts()
 })
@@ -437,7 +457,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('paste', onDocumentPaste)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('lan-copy:shutdown', onShutdown)
-  window.removeEventListener('pagehide', onPageHide)
+  window.removeEventListener('pagehide', onPageHide); window.removeEventListener('pageshow', onPageShow)
+  window.removeEventListener('beforeunload', beforeUnload)
   if (refreshTimer) clearTimeout(refreshTimer); if (clockTimer) clearInterval(clockTimer); if (resizeTimer) clearTimeout(resizeTimer)
   stopFallback(); controller?.abort(); eventSource?.close(); clearPendingImages()
 })
@@ -499,6 +520,8 @@ onBeforeUnmount(() => {
       :filename="previewImage?.name || ''"
       :mime="previewImage?.mime || ''"
       :file="previewImage?.file || null"
+      :items="viewerItems"
+      :start-index="previewIndex"
       @update:open="onPreviewOpen"
     />
 </template>

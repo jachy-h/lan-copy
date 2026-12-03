@@ -14,14 +14,18 @@ export interface UploadProgressState {
   total: number
   /** Smoothed transfer rate in bytes per second. */
   speed: number
+  /** Whether the last failure can be retried with the same source. */
+  retryable: boolean
 }
 
-const initial = (): UploadProgressState => ({ visible: false, open: false, phase: 'idle', label: '', progress: null, loaded: 0, total: 0, speed: 0 })
+const initial = (): UploadProgressState => ({ visible: false, open: false, phase: 'idle', label: '', progress: null, loaded: 0, total: 0, speed: 0, retryable: false })
 
 export const uploadProgress = reactive<UploadProgressState>(initial())
 
 let lastAt = 0
 let lastLoaded = 0
+let abortHandler: (() => void) | null = null
+let cancelRequested = false
 
 function resetTransferRate() {
   lastAt = 0
@@ -30,7 +34,23 @@ function resetTransferRate() {
 
 export function beginUpload() {
   Object.assign(uploadProgress, initial(), { visible: true, open: true, phase: 'reading', label: '正在读取文件和文件夹…' })
+  abortHandler = null
+  cancelRequested = false
   resetTransferRate()
+}
+
+export function registerUploadAbort(handler: (() => void) | null) {
+  abortHandler = handler
+  if (handler && cancelRequested) handler()
+}
+
+export function cancelActiveUpload() {
+  if (!uploadProgress.visible || uploadProgress.phase === 'complete') return
+  cancelRequested = true
+  const handler = abortHandler
+  abortHandler = null
+  handler?.()
+  cancelUpload('已取消上传，原有内容已保留')
 }
 
 export function updateReading(count: number) {
@@ -73,6 +93,9 @@ export function updateUploadProgress(loaded: number, total: number) {
 }
 
 export function completeUpload(label: string) {
+  abortHandler = null
+  cancelRequested = false
+  uploadProgress.retryable = false
   uploadProgress.phase = 'complete'
   uploadProgress.label = label
   uploadProgress.progress = 100
@@ -93,6 +116,8 @@ export function waitForPlugin(label: string) {
 }
 
 export function cancelUpload(label: string) {
+  abortHandler = null
+  uploadProgress.retryable = false
   uploadProgress.phase = 'cancelled'
   uploadProgress.label = label
   uploadProgress.progress = null
@@ -101,6 +126,7 @@ export function cancelUpload(label: string) {
 }
 
 export function failUpload(label: string) {
+  abortHandler = null
   uploadProgress.phase = 'error'
   uploadProgress.label = label
   uploadProgress.progress = null
@@ -117,6 +143,8 @@ export function openUpload() {
 }
 
 export function dismissUpload() {
+  abortHandler = null
+  cancelRequested = false
   Object.assign(uploadProgress, initial())
   resetTransferRate()
 }

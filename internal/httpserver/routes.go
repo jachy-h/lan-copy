@@ -159,6 +159,8 @@ func StaticFiles(root fs.FS) http.Handler {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case ".wasm":
 			w.Header().Set("Content-Type", "application/wasm")
+		case ".webmanifest":
+			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
 		}
 		// Go 1.27 strips Cache-Control in ServeContent's error path. Keep the
 		// requested policy on 404 responses for missing hashed chunks.

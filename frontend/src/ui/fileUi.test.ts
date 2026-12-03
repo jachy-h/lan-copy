@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { notify, raiseToast } from './fileUi'
+import { copyText, notify, raiseToast } from './fileUi'
 
 let toast: HTMLElement
 let show: ReturnType<typeof vi.fn>
@@ -36,12 +36,22 @@ describe('toast layer', () => {
     expect(toast.className).toBe('toast show error')
     expect(toast.textContent).toBe('已更新')
 
-    vi.advanceTimersByTime(3000)
+    vi.advanceTimersByTime(8000)
     expect(toast.className).toBe('toast')
     expect(open).toBe(true)
     vi.advanceTimersByTime(240)
     expect(hide).toHaveBeenCalledTimes(2)
     expect(open).toBe(false)
+  })
+
+  it('restores focus after the clipboard fallback', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => true) })
+    const button = document.createElement('button')
+    document.body.append(button)
+    button.focus()
+    await expect(copyText('hello')).resolves.toBe(true)
+    expect(document.activeElement).toBe(button)
   })
 
   it('only re-raises a toast that is currently visible', () => {

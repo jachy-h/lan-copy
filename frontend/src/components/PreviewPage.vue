@@ -8,7 +8,8 @@ const params = new URLSearchParams(location.search)
 const path = params.get('path') || ''
 const title = path.split('/').pop() || '文件预览'
 const parentPath = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-const backHref = params.get('from') === 'transfer' ? '/transfer-text' : `/#${new URLSearchParams({ path: parentPath })}`
+const from = params.get('from') || ''
+const backHref = from === 'transfer' ? '/transfer-text' : /^\/(?![\\/])/.test(from) ? from : `/#${new URLSearchParams({ path: parentPath })}`
 const downloadHref = path ? `/files/${encodeURIComponent(path)}` : undefined
 const imageMime = computed(() => previewImageMime(path))
 const imageSrc = computed(() => `/preview-files/${encodeURIComponent(path)}`)
@@ -45,7 +46,7 @@ onBeforeUnmount(() => { preview?.destroy(); preview = null })
       </div>
       <a id="previewDownload" class="secondary" :class="{hidden:!downloadHref}" :href="downloadHref" :download="title">下载</a>
     </header>
-    <section v-if="imageMime" id="previewContent" class="preview-content" aria-label="图片内容">
+    <section v-if="imageMime" id="previewContent" class="preview-content" aria-label="图片内容" tabindex="0">
       <img
         ref="imageElement"
         class="preview-image"
@@ -59,7 +60,7 @@ onBeforeUnmount(() => { preview?.destroy(); preview = null })
         @keydown.space.prevent="openImage"
       >
     </section>
-    <section v-else id="previewContent" class="preview-content" aria-label="文件内容"></section>
+    <section v-else id="previewContent" class="preview-content" aria-label="文件内容" tabindex="0"></section>
     <div id="previewFooter" class="preview-footer"></div>
     <p class="preview-footnote">文件通过局域网直接读取 · 预览失败时可下载原文件</p>
     <ImageViewerDialog

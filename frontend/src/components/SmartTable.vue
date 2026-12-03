@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   lockAndUpdateTable, queryTable, saveTableLayout,
   type TableLayout, type TableQueryResult, type TableRow, type TableValue,
@@ -243,17 +243,26 @@ function changePage(delta: number) {
   void loadTable()
 }
 
+function focusEditCell() {
+  void nextTick(() => document.querySelector<HTMLInputElement>('.tables-grid tr.editing input:not(:disabled), .tables-grid tr.tables-new-row input')?.focus())
+}
+function focusRowButton(rowNumber: number) {
+  void nextTick(() => document.querySelector<HTMLElement>(`.tables-grid tr[data-row="${rowNumber}"] .tables-row-actions button`)?.focus())
+}
 function startEdit(row: TableRow) {
   if (!result.value) return
   editingRow.value = row._row
   draft.value = { ...row.values }
   newRow.value = null
   actionError.value = ''
+  focusEditCell()
 }
 
 function cancelEdit() {
+  const row = editingRow.value
   editingRow.value = null
   draft.value = {}
+  if (row !== null) focusRowButton(row)
 }
 
 function startNewRow() {
@@ -263,6 +272,7 @@ function startNewRow() {
   newRow.value = values
   editingRow.value = null
   actionError.value = ''
+  focusEditCell()
 }
 
 async function runUpdate(operations: Parameters<typeof lockAndUpdateTable>[0]['operations'], success: string) {
@@ -279,10 +289,12 @@ async function runUpdate(operations: Parameters<typeof lockAndUpdateTable>[0]['o
     })
     notify(success)
     actionNotice.value = `${success}，新版本 ${updated.version.slice(0, 19)}…`
+    const editedRow = operations[0]?.kind === 'update' ? editingRow.value : null
     editingRow.value = null
     draft.value = {}
     newRow.value = null
     await loadTable()
+    if (editedRow) focusRowButton(editedRow)
   } catch (value) {
     if (value instanceof ApiError && value.status === 409) {
       actionError.value = `${value.message} 已重新加载，请确认后重试。`
@@ -348,6 +360,22 @@ async function copyExample() {
   notify(copied ? '插件调用示例已复制' : '复制失败，请检查浏览器权限', !copied)
 }
 
+function onTableKey(event: KeyboardEvent) {
+  const target = event.target as HTMLElement
+  if (event.key === 'Escape') {
+    if (newRow.value) { event.preventDefault(); newRow.value = null; return }
+    if (editingRow.value !== null) { event.preventDefault(); const row = rows.value.find(item => item._row === editingRow.value); if (row) focusRowButton(row._row); cancelEdit() }
+    return
+  }
+  if (event.key !== 'Enter' || !(target instanceof HTMLInputElement)) return
+  event.preventDefault()
+  if (newRow.value) { void saveNewRow(); return }
+  if (editingRow.value !== null) {
+    const row = rows.value.find(item => item._row === editingRow.value)
+    if (row) void saveEdit(row)
+  }
+}
+
 watch(pageSize, () => {
   offset.value = 0
   void loadTable()
@@ -362,12 +390,15 @@ watch(q, () => {
   }, 300)
 })
 
+function beforeUnload(event: BeforeUnloadEvent) { if (editingRow.value === null && !newRow.value) return; event.preventDefault(); event.returnValue = '' }
 onMounted(() => {
   void loadTable()
+  window.addEventListener('beforeunload', beforeUnload)
 })
 onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer)
   controller?.abort()
+  window.removeEventListener('beforeunload', beforeUnload)
 })
 </script>
 
@@ -451,12 +482,12 @@ onBeforeUnmount(() => {
         <span v-if="loading">正在刷新…</span>
       </div>
 
-      <div class="tables-scroll">
+      <div class="tables-scroll" tabindex="0" aria-label="表格内容，可滚动" @keydown="onTableKey">
         <table class="tables-grid">
           <thead>
             <tr>
               <th class="tables-row-number" scope="col">#</th>
-              <th v-for="column in columns" :key="column" scope="col">
+              <th v-for="column in columns" :key="column" scope="col" :aria-sort="sortColumn === column ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'">
                 <button type="button" class="tables-sort" @click="toggleSort(column)">
                   {{ column }}<span v-if="sortColumn === column">{{ sortOrder === 'asc' ? '↑' : '↓' }}</span>
                 </button>
@@ -465,7 +496,7 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="`${row._row}-${row.values[keyColumn]}`">
+            <tr v-for="row in rows" :key="`${row._row}-${row.values[keyColumn]}`" :class="{ editing: editingRow === row._row }" :data-row="row._row">
               <td class="tables-row-number">{{ row._row }}</td>
               <td v-for="column in columns" :key="column">
                 <input
@@ -483,7 +514,7 @@ onBeforeUnmount(() => {
               </td>
               <td class="tables-row-actions">
                 <template v-if="editingRow === row._row">
-                  <button class="secondary" type="button" :disabled="saving" @click="saveEdit(row)">保存</button>
+                  <button class="secondary" type="button" :disabled="saving" @click="saveEdit(row)">{{ saving ? '保存中…' : '保存' }}</button>
                   <button class="secondary" type="button" :disabled="saving" @click="cancelEdit">取消</button>
                 </template>
                 <template v-else>
@@ -498,7 +529,7 @@ onBeforeUnmount(() => {
                 <input v-model="newRow[column]" :aria-label="`新行 ${column}`" :placeholder="column">
               </td>
               <td class="tables-row-actions">
-                <button class="secondary" type="button" :disabled="saving" @click="saveNewRow">新增</button>
+                <button class="secondary" type="button" :disabled="saving" @click="saveNewRow">{{ saving ? '新增中…' : '新增' }}</button>
                 <button class="secondary" type="button" :disabled="saving" @click="newRow = null">取消</button>
               </td>
             </tr>

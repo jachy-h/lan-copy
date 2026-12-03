@@ -39,6 +39,17 @@ beforeEach(async () => {
 afterEach(() => { wrapper?.unmount(); vi.unstubAllGlobals(); window.location.hash = '' })
 
 describe('FileExplorer', () => {
+  it('exposes upload and new-folder actions and opens the file picker', async () => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      expect(wrapper.find('.explorer-navigation input[type=file]').exists()).toBe(true)
+      await wrapper.get('.upload-button').trigger('click')
+      expect(click).toHaveBeenCalled()
+      await wrapper.get('.new-folder-button').trigger('click')
+      expect(document.body.querySelector('#entryName')).not.toBeNull()
+    } finally { click.mockRestore() }
+  })
+
   it.each(['alpha.txt', 'recent.pdf'])('downloads %s independently of preview support', async (path) => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       expect(this.getAttribute('href')).toBe(`/files/${encodeURIComponent(path)}`)
@@ -51,6 +62,7 @@ describe('FileExplorer', () => {
       expect(actions.some(action => action.label === '预览')).toBe(path === 'recent.pdf')
       await actions.find(action => action.label === '下载')!.action!()
       expect(click).toHaveBeenCalledOnce()
+      await new Promise(resolve => setTimeout(resolve, 0))
       expect(document.querySelector('a[download]')).toBeNull()
     } finally { click.mockRestore() }
   })

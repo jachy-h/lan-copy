@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BackupSettings from './BackupSettings.vue'
 import { requestJSON } from '../api/client'
 import { notify, raiseToast } from '../ui/fileUi'
@@ -56,6 +56,15 @@ const isOpen = ref(false)
 const dialogEl = ref<HTMLDialogElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
 const tab = ref('about')
+const settingsTabs = [
+  { id: 'about', name: '关于', desc: '版本与项目' },
+  { id: 'general', name: '通用', desc: '启动与关闭' },
+  { id: 'resources', name: '资源', desc: '存储与上传限制' },
+  { id: 'update', name: '更新', desc: '检查并安装版本' },
+  { id: 'deploy', name: '部署', desc: '自动部署令牌' },
+  { id: 'backup', name: '备份', desc: '定时同步与历史版本' },
+  { id: 'plugins', name: '插件', desc: '安装与运行插件' },
+] as const
 const info = ref<AppInfo | null>(null)
 const releaseInfo = ref<UpdateInfo | null>(null)
 const checking = ref(false)
@@ -95,6 +104,9 @@ const automaticStatus = ref('')
 const automaticError = ref(false)
 const deployState = ref<DeployTokenState | null>(null)
 const deployToken = ref('')
+const uploadOriginal = ref<UploadConfig | null>(null)
+const pluginOriginal = ref<PluginNetworkSettings | null>(null)
+const fragmentOriginal = ref<number | null>(null)
 const deployBusy = ref(false)
 const deployStatus = ref('正在读取自动部署设置…')
 const deployError = ref(false)
@@ -102,6 +114,14 @@ const progress = ref(0)
 const installingUpload = ref(false)
 const picker = ref<HTMLInputElement | null>(null)
 const updateTabDot = computed(() => Boolean(releaseInfo.value?.available))
+let settingsHistoryPushed = false
+const hasDirtyChanges = computed(() => {
+  if (deployToken.value.trim()) return true
+  if (fragmentOriginal.value !== null && fragmentExpiryDays.value !== fragmentOriginal.value) return true
+  if (uploadOriginal.value && JSON.stringify(uploadConfig.value) !== JSON.stringify(uploadOriginal.value)) return true
+  if (pluginOriginal.value && JSON.stringify(pluginSettings.value) !== JSON.stringify(pluginOriginal.value)) return true
+  return false
+})
 const storageTypes = computed(() => resourceUsage.value?.storage.types ?? [])
 const appCpuText = computed(() => {
   const app = systemUsage.value?.app
@@ -122,13 +142,42 @@ const storageChartLabel = computed(() => {
 
 const showDialog = () => {
   isOpen.value = true
+  if (!settingsHistoryPushed) {
+    history.pushState({ ...(history.state || {}), lanCopySettings: true }, '', location.href)
+    settingsHistoryPushed = true
+  }
   if (!stopped.value) { void checkRelease(); void loadStartup(); void loadResources(); void loadDeployToken(); void loadFragmentSettings() }
 }
-const closeDialog = () => {
+function finishClose() {
   if (dialogEl.value?.open) dialogEl.value.close()
   else isOpen.value = false
   automaticStatus.value = ''
   void nextTick(() => triggerEl.value?.focus())
+}
+function onPopState() {
+  if (!isOpen.value) return
+  settingsHistoryPushed = false
+  finishClose()
+}
+async function requestClose(event?: Event) {
+  event?.preventDefault()
+  if (busy.value || shutdownPending.value) { notify('正在处理更新或关闭，请稍候', true); return }
+  if (hasDirtyChanges.value) {
+    const accepted = await confirmDialog({
+      title: '放弃未保存的更改？',
+      message: '此设置页还有未保存的内容。关闭后这些修改会丢失。',
+      confirmText: '放弃更改',
+      danger: true,
+    })
+    if (!accepted) return
+  }
+  if (settingsHistoryPushed && history.state?.lanCopySettings) {
+    settingsHistoryPushed = false
+    finishClose()
+    try { history.back() } catch {}
+    return
+  }
+  finishClose()
 }
 watch(isOpen, async open => {
   if (!open) return
@@ -136,9 +185,10 @@ watch(isOpen, async open => {
   if (dialogEl.value && !dialogEl.value.open) dialogEl.value.showModal()
   raiseToast()
 })
-function onNativeClose() { isOpen.value = false; automaticStatus.value = '' }
+function onNativeClose() { isOpen.value = false; settingsHistoryPushed = false; automaticStatus.value = '' }
+function beforeUnload(event: BeforeUnloadEvent) { if (!isOpen.value || !hasDirtyChanges.value) return; event.preventDefault(); event.returnValue = '' }
 function onBackdrop(event: MouseEvent) {
-  if (event.target === event.currentTarget) closeDialog()
+  if (event.target === event.currentTarget) void requestClose()
 }
 function switchTab(next: string, focus = false) {
   tab.value = next
@@ -167,7 +217,7 @@ async function loadInfo() {
     manualError.value = true
   }
 }
-function message(error: unknown, fallback: string) { return error instanceof Error ? error.message : fallback }
+function message(error: unknown, fallback: string) { if (error instanceof TypeError) return '网络连接中断，请检查局域网连接后重试'; return error instanceof Error ? error.message : fallback }
 const versionLabel = computed(() => info.value ? `当前版本 ${info.value.version} · ${info.value.os} / ${info.value.arch}` : '正在读取版本…')
 const shutdownHint = computed(() => shutdownError.value || (stopped.value ? '服务已关闭，可以关闭此页面。' : shutdownPending.value ? '正在关闭…' : !info.value?.canShutdown ? '请通过本机 localhost 页面关闭软件。' : busy.value ? '请等待更新完成后再关闭软件。' : '关闭前会检查正在进行的文件传输。'))
 const shutdownDisabled = computed(() => !info.value?.canShutdown || busy.value || shutdownPending.value || stopped.value)
@@ -193,6 +243,7 @@ async function loadFragmentSettings() {
   try {
     fragmentSettings.value = await requestJSON<FragmentSettings>('/api/settings/fragments', { cache: 'no-store' })
     fragmentExpiryDays.value = fragmentSettings.value.expiryDays
+    fragmentOriginal.value = fragmentSettings.value.expiryDays
     fragmentStatus.value = fragmentSettings.value.editable ? '仅影响之后发布的碎片，已发布的到期时间不变。' : fragmentSettings.value.reason || '当前不可编辑。'
   } catch (error) {
     fragmentSettings.value = null
@@ -210,6 +261,7 @@ async function saveFragmentSettings() {
   try {
     fragmentSettings.value = await requestJSON<FragmentSettings>('/api/settings/fragments', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Lan-Copy-Action': 'fragments' }, body: JSON.stringify({ expiryDays: fragmentExpiryDays.value }) })
     fragmentExpiryDays.value = fragmentSettings.value.expiryDays
+    fragmentOriginal.value = fragmentSettings.value.expiryDays
     fragmentStatus.value = '已保存，之后发布的碎片将按新时间到期。'
   } catch (error) { fragmentStatus.value = message(error, '无法保存碎片到期设置') }
   finally { fragmentBusy.value = false }
@@ -285,6 +337,7 @@ async function loadResources() {
     try {
       const result = await requestJSON<{ config: UploadConfig; editable: boolean; reason?: string }>('/api/settings/upload-resources', { cache: 'no-store' })
       uploadConfig.value = { ...result.config, maxUploadGiB: result.config.maxUploadGiB ?? 10 }
+      uploadOriginal.value = { ...uploadConfig.value }
       uploadEditable.value = result.editable
       uploadStatus.value = result.editable ? '仅影响后续新上传。' : result.reason || '当前不可编辑。'
     } catch (error) { uploadEditable.value = false; uploadStatus.value = message(error, '无法读取上传限制') }
@@ -298,7 +351,7 @@ async function saveResources() {
   uploadBusy.value = true; uploadStatus.value = '正在保存…'
   try {
     const result = await requestJSON<{ config: UploadConfig; editable: boolean }>('/api/settings/upload-resources', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Lan-Copy-Action': 'upload-resources' }, body: JSON.stringify(config) })
-    uploadConfig.value = result.config; uploadEditable.value = result.editable; uploadStatus.value = '已保存。'
+    uploadConfig.value = result.config; uploadOriginal.value = { ...result.config }; uploadEditable.value = result.editable; uploadStatus.value = '已保存。'
     if (resourceUsage.value) {
       resourceUsage.value.uploads.limit = result.config.concurrentUploads
       resourceUsage.value.staging.limitBytes = result.config.stagingGiB * (1 << 30)
@@ -313,6 +366,7 @@ async function loadPluginSettings() {
     const result = await requestJSON<PluginNetworkResponse>('/api/settings/plugins', { cache: 'no-store' })
     pluginSettingsState.value = result
     pluginSettings.value = { ...result.config }
+    pluginOriginal.value = { ...result.config }
     pluginEditable.value = result.editable
     pluginStatus.value = result.pendingRestart ? '已保存新设置，重启 Lan Copy 后生效。' : result.editable ? '修改网络设置后需要重启 Lan Copy。' : result.reason || '当前不可编辑。'
   } catch (error) {
@@ -330,6 +384,7 @@ async function savePluginSettings() {
     const result = await requestJSON<PluginNetworkResponse>('/api/settings/plugins', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Lan-Copy-Action': 'plugins' }, body: JSON.stringify({ networkMode: config.networkMode, network: config.network, apiBaseURL: config.apiBaseURL }) })
     pluginSettingsState.value = result
     pluginSettings.value = { ...result.config }
+    pluginOriginal.value = { ...result.config }
     pluginEditable.value = result.editable
     pluginStatus.value = result.pendingRestart ? '已保存，重启 Lan Copy 后生效。' : '插件网络设置未变化。'
     notify('插件网络设置已保存')
@@ -485,7 +540,8 @@ function onVisibility() {
   if (tab.value === 'resources') void loadSystemUsage()
 }
 watch(isOpen, open => { if (open) document.addEventListener('visibilitychange', onVisibility); else document.removeEventListener('visibilitychange', onVisibility) })
-onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisibility); stopLiveUsage() })
+onMounted(() => { window.addEventListener('popstate', onPopState); window.addEventListener('beforeunload', beforeUnload) })
+onBeforeUnmount(() => { window.removeEventListener('popstate', onPopState); window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('visibilitychange', onVisibility); stopLiveUsage() })
 </script>
 
 <template>
@@ -493,11 +549,12 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisib
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.2-2 .9-2-.6-2 3.5 1.5 1.6v2.3L2.4 15l2 3.5 2.1-.6 2 .9L9 21h4l.6-2.2 2-.9 2 .6 2-3.5-1.5-1.6v-2.3L19.6 9l-2-3.5-2.1.6-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg>
   </button>
   <Teleport to="body">
-    <dialog v-if="isOpen" ref="dialogEl" class="app-dialog settings-dialog" aria-labelledby="settingsTitle" @close="onNativeClose" @cancel.prevent="closeDialog" @click="onBackdrop" @dragenter="consumeModalDrop" @dragover="consumeModalDrop" @dragleave="consumeModalDrop" @drop="consumeModalDrop">
-      <header class="settings-header"><h2 id="settingsTitle">设置</h2><button type="button" class="settings-close" aria-label="关闭设置" @click="closeDialog">×</button></header>
+    <dialog v-if="isOpen" ref="dialogEl" class="app-dialog settings-dialog" aria-labelledby="settingsTitle" @close="onNativeClose" @cancel.prevent="requestClose" @click="onBackdrop" @dragenter="consumeModalDrop" @dragover="consumeModalDrop" @dragleave="consumeModalDrop" @drop="consumeModalDrop">
+      <header class="settings-header"><h2 id="settingsTitle">设置</h2><button type="button" class="settings-close" aria-label="关闭设置" @click="requestClose">×</button></header>
+      <label class="settings-mobile-select"><span>设置分组</span><select :value="tab" aria-label="设置分组" @change="switchTab(($event.target as HTMLSelectElement).value)"><option v-for="entry in settingsTabs" :key="entry.id" :value="entry.id">{{ entry.name }} · {{ entry.desc }}</option></select></label>
       <div class="settings-layout">
         <nav class="settings-menu" aria-label="设置菜单" role="tablist" aria-orientation="vertical">
-          <button v-for="(entry, index) in [{id:'about',name:'关于',desc:'版本与项目'},{id:'general',name:'通用',desc:'启动与关闭'},{id:'resources',name:'资源',desc:'存储与上传限制'},{id:'update',name:'更新',desc:'检查并安装版本'},{id:'deploy',name:'部署',desc:'自动部署令牌'},{id:'backup',name:'备份',desc:'定时同步与历史版本'},{id:'plugins',name:'插件',desc:'安装与运行插件'}]" :key="entry.id" :id="`${entry.id}Tab`" type="button" role="tab" :data-settings-tab="entry.id" :aria-selected="tab===entry.id" :aria-controls="`${entry.id}Settings`" :tabindex="tab===entry.id?0:-1" @click="switchTab(entry.id)" @keydown="onTabKey($event,index)">
+          <button v-for="(entry, index) in settingsTabs" :key="entry.id" :id="`${entry.id}Tab`" type="button" role="tab" :data-settings-tab="entry.id" :aria-selected="tab===entry.id" :aria-controls="`${entry.id}Settings`" :tabindex="tab===entry.id?0:-1" @click="switchTab(entry.id)" @keydown="onTabKey($event,index)">
             <span>{{ entry.name }}<span v-if="entry.id==='update'&&updateTabDot" class="update-tab-dot" aria-label="有新版本" /></span><small>{{ entry.desc }}</small>
           </button>
         </nav>

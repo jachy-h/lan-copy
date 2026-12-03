@@ -8,7 +8,7 @@ interface DocxRenderer {
 declare global { interface Window { docx?: DocxRenderer } }
 interface Sheet { name: string; rows: string[][]; columns: string[]; startRow: number; truncatedRows: boolean; truncatedColumns: boolean }
 interface SheetResult { id: number; error?: string; names: string[]; sheet?: Sheet; hasMoreSheets: boolean }
-function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error) }
+function errorMessage(error: unknown) { if (error instanceof TypeError) return '网络连接中断，请检查文件是否仍可访问'; return error instanceof Error ? error.message : String(error) }
 let docxRendererPromise: Promise<DocxRenderer> | undefined;
 const maxOfficePreviewBytes = 32 * 1024 * 1024;
 
@@ -41,6 +41,7 @@ export function mountPreview(root: Document | HTMLElement, path: string) {
     return node;
   };
   const content = $("#previewContent");
+  content.tabIndex = 0;
   const status = $("#previewStatus");
   const toolsHost = root.querySelector<HTMLElement>("#previewTools");
   const footerHost = root.querySelector<HTMLElement>("#previewFooter");
@@ -474,6 +475,8 @@ export function mountPreview(root: Document | HTMLElement, path: string) {
   function renderTable(columns: string[], rows: string[][], startRow: number) {
     const wrapper = document.createElement("div");
     wrapper.className = "preview-sheet-table-scroll";
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute("aria-label", "表格内容，可滚动");
     const table = document.createElement("table");
     table.className = "preview-sheet-table";
     const head = document.createElement("thead");
