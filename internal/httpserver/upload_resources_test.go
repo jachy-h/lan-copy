@@ -44,7 +44,7 @@ func TestUploadResourceSettingsLocalWrite(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Config != (filestore.ResourceConfig{Concurrent: 4, StagingGiB: 12, IdleSeconds: 90}) || !result.Editable {
+	if result.Config != (filestore.ResourceConfig{Concurrent: 4, StagingGiB: 12, IdleSeconds: 90, MaxUploadGiB: 10}) || !result.Editable {
 		t.Fatalf("result=%+v", result)
 	}
 	request = httptest.NewRequest("PUT", "http://localhost:8080/api/settings/upload-resources", strings.NewReader(`{"concurrentUploads":4,"stagingGiB":12,"idleTimeoutSeconds":90}`))

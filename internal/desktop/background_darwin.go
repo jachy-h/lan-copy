@@ -3,39 +3,16 @@
 package desktop
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-const (
-	backgroundChildArg     = "--internal-background"
-	backgroundReadyEnv     = "LAN_COPY_READY_FD"
-	backgroundLogEnv       = "LAN_COPY_LOG_FILE"
-	backgroundLogMaxBytes  = 8 << 20
-	backgroundStartTimeout = 15 * time.Second
-	backgroundTailLines    = 20
-	backgroundTailBytes    = 64 << 10
-)
-
-// IsBackgroundChild strips the internal flag and reports whether this process
-// was started by StartBackground. It must run before flag parsing.
-func IsBackgroundChild() bool {
-	if len(os.Args) != 2 || os.Args[1] != backgroundChildArg {
-		return false
-	}
-	os.Args = os.Args[:1]
-	return true
-}
 
 // ShouldStartBackground reports whether this process should re-exec itself as
 // a detached background server. Only the Homebrew command name "lancopy",
@@ -98,23 +75,6 @@ func BackgroundLogPath() (string, error) {
 	return filepath.Join(home, "Library", "Logs", "lancopy", "lancopy.log"), nil
 }
 
-// ReadyWriter returns the pipe the background parent uses to receive startup
-// lines. It is nil for every other launch, so foreground output is unchanged.
-func ReadyWriter() io.WriteCloser {
-	return readyWriterFor(os.Getenv(backgroundReadyEnv))
-}
-
-func readyWriterFor(value string) io.WriteCloser {
-	if value == "" {
-		return nil
-	}
-	fd, err := strconv.Atoi(value)
-	if err != nil || fd < 3 {
-		return nil
-	}
-	return os.NewFile(uintptr(fd), "lan-copy-ready")
-}
-
 func startBackground(executable, logPath string, timeout time.Duration) (*exec.Cmd, []string, error) {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return nil, nil, fmt.Errorf("无法创建日志目录: %w", err)
@@ -162,71 +122,4 @@ func startBackground(executable, logPath string, timeout time.Duration) (*exec.C
 		return command, nil, fmt.Errorf("Lan Copy 启动失败（日志: %s）\n%s", logPath, tailText(logPath, backgroundTailLines))
 	}
 	return command, lines, nil
-}
-
-func readReadyLines(reader io.Reader, timeout time.Duration) ([]string, bool) {
-	results := make(chan []string, 1)
-	go func() {
-		data, _ := io.ReadAll(reader)
-		results <- splitReadyLines(string(data))
-	}()
-	select {
-	case lines := <-results:
-		return lines, false
-	case <-time.After(timeout):
-		return nil, true
-	}
-}
-
-func splitReadyLines(output string) []string {
-	lines := make([]string, 0, 6)
-	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-func rotateLog(path string, maxBytes int64) error {
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if info.Size() < maxBytes {
-		return nil
-	}
-	return os.Rename(path, path+".1")
-}
-
-func tailText(path string, count int) string {
-	file, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return ""
-	}
-	offset := info.Size() - backgroundTailBytes
-	if offset < 0 {
-		offset = 0
-	}
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return ""
-	}
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return ""
-	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	if len(lines) > count {
-		lines = lines[len(lines)-count:]
-	}
-	return strings.Join(lines, "\n")
 }

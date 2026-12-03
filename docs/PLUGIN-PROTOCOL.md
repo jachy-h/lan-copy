@@ -502,11 +502,12 @@ lan-copy -plugin-network-mode=loopback -plugin-network=plugin-network
 
 | 优先级 | 场景 | 注入地址 | ExtraHosts |
 | --- | --- | --- | --- |
-| 1 | 启动参数 `-plugin-api-url` 非空 | 用户指定值（去掉尾部 `/`） | 仍按引擎/宿主规则，不因显式地址新增映射 |
-| 2 | `container` 模式 | `http://lan-copy:<监听端口>` | 无 |
-| 3 | Docker（任意宿主） | `http://host.docker.internal:<监听端口>` | `host.docker.internal:host-gateway` |
-| 4 | Podman + Linux | `http://host.containers.internal:<监听端口>` | `host.containers.internal:host-gateway` |
-| 5 | Podman + Windows/macOS（podman machine） | `http://<宿主局域网 IPv4>:<监听端口>`；无可用地址时不注入 | 无 |
+| 1 | 网页「设置 → 插件」保存的 API 地址非空 | 已保存值（去掉尾部 `/`） | 仍按引擎/宿主规则，不因显式地址新增映射 |
+| 2 | 启动参数 `-plugin-api-url` 非空且网页未保存 | 用户指定值（去掉尾部 `/`） | 仍按引擎/宿主规则，不因显式地址新增映射 |
+| 3 | `container` 模式 | `http://lan-copy:<监听端口>` | 无 |
+| 4 | Docker（任意宿主） | `http://host.docker.internal:<监听端口>` | `host.docker.internal:host-gateway` |
+| 5 | Podman + Linux | `http://host.containers.internal:<监听端口>` | `host.containers.internal:host-gateway` |
+| 6 | Podman + Windows/macOS（podman machine） | `http://<宿主局域网 IPv4>:<监听端口>`；无可用地址时不注入 | 无 |
 
 Podman 在 Windows/macOS 上运行于 `podman machine` 的 Linux 虚拟机，容器里的 `host.containers.internal` 指向虚拟机而不是宿主机，因此在 machine 场景改用宿主局域网地址。Linux 原生 Podman（含 rootless）继续使用 `host.containers.internal`。
 
@@ -525,7 +526,7 @@ Podman 在 Windows/macOS 上运行于 `podman machine` 的 Linux 虚拟机，容
 
 插件页顶部的运行时状态卡也会只读展示 `apiBaseUrl` 与 `apiBaseUrlReason`（对应 `GET /api/plugins/runtime`），便于现场排查。
 
-地址只在创建容器时注入。**重启插件会重建容器并重新注入**；卸载后重新安装同样生效。普通启动会沿用已有容器，不会改变其中的环境变量。若宿主机只监听 `127.0.0.1`，或防火墙未放行监听端口，局域网地址仍不可达，请改用 `-listen :<端口>` 或 `-plugin-api-url` 指定可达地址。
+网页保存插件网络设置后不会立即重建正在运行的容器；重启 Lan Copy 时，若设置指纹变化，受影响的插件容器会重建并重新注入地址，未变化时沿用已有容器。**单独重启插件也会重建容器并重新注入**；卸载后重新安装同样生效。普通启动会沿用已有容器，不会改变其中的环境变量。该设置不改变插件协议版本，支持该网页设置的最低 Lan Copy 版本为 `v0.18.1-build1`。若宿主机只监听 `127.0.0.1`，或防火墙未放行监听端口，局域网地址仍不可达，请改用 `-listen :<端口>` 或 `-plugin-api-url` 指定可达地址。
 
 容器部署示例（仅把 Docker 或 Podman Socket 交给 Lan Copy 主服务，绝不交给插件）：
 

@@ -45,8 +45,16 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 	if input.Uploads != nil {
 		expected = &transferCounts{Uploads: *input.Uploads, Downloads: *input.Downloads}
 	}
-	counts, started := s.transfers.beginShutdown(input.Confirmation == shutdownConfirmation, expected)
+	counts, started, duplicate := s.requestShutdownWith("shutdown", "", "web", input.Confirmation == shutdownConfirmation, expected)
+	if duplicate || started {
+		writeJSON(w, http.StatusAccepted, map[string]any{"status": "shutting_down", "uploads": counts.Uploads, "downloads": counts.Downloads})
+		return
+	}
 	if !started {
+		if kind, _ := s.shutdownState(); kind != "" {
+			writeError(w, http.StatusConflict, "服务正在关闭或重启，请等待完成")
+			return
+		}
 		message := "仍有文件传输正在进行。确认强制关闭可能中断这些传输。"
 		if expected != nil && *expected != counts {
 			message = "文件传输数量已变化，请核对最新数量后再次确认。"
@@ -59,7 +67,6 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.requestShutdown("web")
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "shutting_down", "uploads": counts.Uploads, "downloads": counts.Downloads})
 }
 

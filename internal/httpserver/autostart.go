@@ -8,6 +8,8 @@ import (
 	"net/url"
 
 	"lan-copy/internal/desktop"
+	"lan-copy/internal/filestore"
+	"lan-copy/internal/plugin"
 )
 
 func validAutostartRequest(r *http.Request) bool {
@@ -55,6 +57,18 @@ func (s *Server) autostartSettings(w http.ResponseWriter, r *http.Request) {
 		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 			writeError(w, http.StatusBadRequest, "无效的自启动设置")
 			return
+		}
+		if *input.Enabled && s.dataDir != "" {
+			if s.uploadResources != nil {
+				if err := filestore.SaveResourceConfig(s.dataDir, s.uploadResources.Snapshot()); err != nil {
+					writeError(w, http.StatusInternalServerError, "无法保存当前上传设置："+err.Error())
+					return
+				}
+			}
+			if err := plugin.SaveSettings(s.dataDir, s.pluginSettings.WithAppliedFingerprint(s.pluginApplied)); err != nil {
+				writeError(w, http.StatusInternalServerError, "无法保存当前插件网络设置："+err.Error())
+				return
+			}
 		}
 		var err error
 		state, err = a.Apply(*input.Enabled)

@@ -15,18 +15,35 @@ const ResourceConfigBackupName = ".upload-resources-backup.json"
 const gib = int64(1 << 30)
 
 type ResourceConfig struct {
-	Concurrent  int   `json:"concurrentUploads"`
-	StagingGiB  int64 `json:"stagingGiB"`
-	IdleSeconds int   `json:"idleTimeoutSeconds"`
+	Concurrent   int   `json:"concurrentUploads"`
+	StagingGiB   int64 `json:"stagingGiB"`
+	IdleSeconds  int   `json:"idleTimeoutSeconds"`
+	MaxUploadGiB int64 `json:"maxUploadGiB"`
 }
 
-var DefaultResourceConfig = ResourceConfig{Concurrent: 3, StagingGiB: 20, IdleSeconds: 60}
+var DefaultResourceConfig = ResourceConfig{Concurrent: 3, StagingGiB: 20, IdleSeconds: 60, MaxUploadGiB: 10}
 
 func (c ResourceConfig) Valid() bool {
-	return c.Concurrent >= 1 && c.Concurrent <= 32 && c.StagingGiB >= 1 && c.StagingGiB <= 1024 && c.IdleSeconds >= 5 && c.IdleSeconds <= 600
+	return c.Concurrent >= 1 && c.Concurrent <= 32 && c.StagingGiB >= 1 && c.StagingGiB <= 1024 && c.IdleSeconds >= 5 && c.IdleSeconds <= 600 && c.MaxUploadGiB >= 1 && c.MaxUploadGiB <= 1024
+}
+
+func ResourceConfigExists(dataDir string) bool {
+	if _, err := os.Stat(filepath.Join(dataDir, ResourceConfigName)); err == nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, ResourceConfigBackupName)); err == nil {
+		return true
+	}
+	return false
 }
 
 func LoadResourceConfig(dataDir string) (ResourceConfig, error) {
+	return LoadResourceConfigWithMax(dataDir, DefaultResourceConfig.MaxUploadGiB)
+}
+
+// LoadResourceConfigWithMax keeps -max-gb as the fallback for installations
+// that have not saved a resource configuration yet. Existing files always win.
+func LoadResourceConfigWithMax(dataDir string, fallbackMaxGiB int64) (ResourceConfig, error) {
 	name := filepath.Join(dataDir, ResourceConfigName)
 	backup := filepath.Join(dataDir, ResourceConfigBackupName)
 	if _, statErr := os.Lstat(name); errors.Is(statErr, os.ErrNotExist) {
@@ -47,19 +64,25 @@ func LoadResourceConfig(dataDir string) (ResourceConfig, error) {
 	}
 	data, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return DefaultResourceConfig, nil
+		config := DefaultResourceConfig
+		if fallbackMaxGiB >= 1 && fallbackMaxGiB <= 1024 {
+			config.MaxUploadGiB = fallbackMaxGiB
+		}
+		return config, nil
 	}
 	if err != nil {
 		return ResourceConfig{}, err
 	}
 	var config ResourceConfig
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
 		return config, err
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return config, errors.New("trailing configuration data")
+	}
+	if config.MaxUploadGiB == 0 {
+		config.MaxUploadGiB = DefaultResourceConfig.MaxUploadGiB
 	}
 	if !config.Valid() {
 		return config, errors.New("upload resource configuration is out of range")
@@ -127,14 +150,25 @@ func SaveResourceConfig(dataDir string, config ResourceConfig) error {
 }
 
 type Resources struct {
-	mu     sync.Mutex
-	config ResourceConfig
-	active int
-	staged int64
+	mu        sync.Mutex
+	config    ResourceConfig
+	persisted bool
+	active    int
+	staged    int64
 }
 
 func NewResources(config ResourceConfig) *Resources {
 	return &Resources{config: config}
+}
+
+func NewResourcesWithSource(config ResourceConfig, persisted bool) *Resources {
+	return &Resources{config: config, persisted: persisted}
+}
+
+func (m *Resources) Persisted() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.persisted
 }
 
 func (m *Resources) Begin() bool {
@@ -188,6 +222,12 @@ func (m *Resources) Snapshot() ResourceConfig {
 	return m.config
 }
 
+func (m *Resources) MaxUploadBytes() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.config.MaxUploadGiB << 30
+}
+
 // ResourceUsage is the current occupancy of upload slots and staging bytes.
 type ResourceUsage struct {
 	ActiveUploads int   `json:"activeUploads"`
@@ -207,5 +247,6 @@ func (m *Resources) Configure(dataDir string, config ResourceConfig) error {
 		return err
 	}
 	m.config = config
+	m.persisted = true
 	return nil
 }

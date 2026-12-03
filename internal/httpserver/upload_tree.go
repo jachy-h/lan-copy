@@ -84,12 +84,16 @@ func (s *Server) uploadTree(w http.ResponseWriter, r *http.Request) {
 		filesystemError(w, err)
 		return
 	}
+	maxUpload := s.maxUpload
 	if s.uploadResources != nil {
 		config := s.uploadResources.Snapshot()
 		r.Body = newIdleTimeoutBody(r.Body, time.Duration(config.IdleSeconds)*time.Second)
 		defer r.Body.Close()
+		if s.uploadResources.Persisted() {
+			maxUpload = s.uploadResources.MaxUploadBytes()
+		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, s.maxUpload)
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	reader, err := r.MultipartReader()
 	if err != nil {
 		writeError(w, 400, "请选择要上传的文件或文件夹")

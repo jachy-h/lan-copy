@@ -19,7 +19,19 @@ brew install jachy-h/jachy-h/lancopy
 lancopy                       # 打印启动日志后在后台运行，随后打开 http://localhost:8080
 ```
 
-`lancopy` 会打印本机与局域网地址，然后把服务转入后台并恢复终端；再次执行会提示已在运行。日志写入 `~/Library/Logs/lancopy/lancopy.log`，可用 `LAN_COPY_LOG_FILE` 指定其他位置。停止服务请点击页面右上角的**关闭软件**；需要 launchd 常驻时仍可用 `brew services start lancopy`。带参数运行（例如 `lancopy -dir ~/共享`）保持前台，`Ctrl-C` 停止。
+`lancopy` 会打印本机与局域网地址，然后把服务转入后台并恢复终端；再次执行会提示已在运行。日志写入 `~/Library/Logs/lancopy/lancopy.log`，可用 `LAN_COPY_LOG_FILE` 指定其他位置。带参数运行（例如 `lancopy -dir ~/共享`）保持前台，`Ctrl-C` 停止。
+
+**命令行管理**（从 v0.18.1-build1 起）：
+
+```bash
+lancopy version              # 或 -v / --version
+lancopy start                # 后台启动并等待就绪
+lancopy stop                 # 停止本机实例
+lancopy restart              # 使用原程序、参数和工作目录重启
+lancopy help                 # 查看命令；help flags 查看高级参数
+```
+
+`start` 默认使用 `:8080`，可用 `-listen :9000 -dir ~/共享` 指定端口和目录。`stop`/`restart` 只操作本机实例；有文件传输时默认拒绝，确认后加 `--force`。`restart` 会等待新实例就绪再返回，并且不打开浏览器。Windows 双击 `lan-copy.exe` 的原有前台行为不变；需要后台启动时使用 `lan-copy.exe start`，日志写入 `%LOCALAPPDATA%\LanCopy\logs\lancopy.log`。Linux/macOS 的后台日志分别位于 `$XDG_STATE_HOME/lancopy/lancopy.log`（回退 `~/.local/state/...`）和 `~/Library/Logs/lancopy/lancopy.log`。
 
 Homebrew 安装后命令名为 `lancopy`，请用 `brew upgrade lancopy` 升级；应用内更新会改写 Homebrew 管理的文件，不建议使用。暂不支持 Intel Mac。
 
@@ -28,7 +40,7 @@ Homebrew 安装后命令名为 `lancopy`，请用 `brew upgrade lancopy` 升级�
    - **Windows**：双击 `lan-copy.exe`，会自动打开浏览器。
    - **macOS**：在终端进入解压目录，执行 `./lan-copy`（前台运行，`Ctrl-C` 停止），再打开 <http://localhost:8080>。
 3. 点击页面顶部的**分享图标**，让同一 Wi-Fi / 局域网内的其他设备扫码，或在浏览器打开其中的局域网地址。
-4. 在**内网空间**拖入文件或文件夹；在**碎片快传**发布文字或粘贴、拖拽图片，也可以把碎片存入内网空间的指定文件夹。图片可全屏查看、缩放，移动端可直接保存到相册；内网空间中的图片默认内嵌显示，点击后进入全屏查看。碎片默认 7 天到期，可在**设置 → 通用**中调整。
+4. 在**内网空间**拖入文件或文件夹；在**碎片快传**发布文字或粘贴、拖拽图片，也可以把碎片存入内网空间的指定文件夹。图片可全屏查看、缩放，移动端可直接保存到相册；内网空间中的图片默认内嵌显示，点击后进入全屏查看。碎片默认 7 天到期，可在**设置 → 通用**中调整；单次上传总大小可在**设置 → 资源**中修改。
 
 使用结束后，点击右上角的**关闭软件**。Windows 控制台可按任意键关闭，服务仍会运行。
 
@@ -42,7 +54,7 @@ Homebrew 安装后命令名为 `lancopy`，请用 `brew upgrade lancopy` 升级�
 
 **智能表格**：共享目录中的 CSV 默认仍是普通文件；直接点击 CSV/TSV 文件名会以只读表格预览，首行为表头，表格与原始文本可在工具栏切换。需要编辑、查询或插件读写时，在内网空间的文件行菜单中选择“标记为智能表格”，文件会显示“表格”标记，点击即可浏览、搜索、排序和编辑。搜索框会同时搜索全部列，输入后自动查询并高亮匹配文字。表格工具栏的“列设置”可以调整列的显示顺序、隐藏或显示指定列；偏好保存在 CSV 同目录的 `<表格文件名>.hidden.metadata.json` 中，只影响当前视图，不修改 CSV，也不改变插件 API 的列顺序和版本。该元数据文件不会出现在 Lan Copy 的文件列表、搜索、下载或预览中。插件通过 `LAN_COPY_API_URL`/`LAN_COPY_API_TOKEN` 调用查询与 `lock_and_update` 原子更新，使用版本校验避免并发覆盖。
 
-**插件服务（局域网可管理）**：在“设置 → 插件”中点击“在新标签页打开插件服务”，即可通过 Docker 或 Podman 导入、安装、启动、停止和查看本地插件，上传 `docker save` / `podman save` 生成的镜像包即可。插件以受限容器运行，服务本身对局域网可达；任何能访问 Lan Copy 的设备都可管理插件，请只安装可信镜像。启动时会自动检测可用的 Docker 或 Podman（默认优先 Docker），运行时不可用时可在插件页点击“启动 Podman”。需要运行 Lan Copy 的电脑已安装其中之一。插件可在 Manifest 中订阅上传、文件夹/文件操作和文本变化等生命周期事件，“对接”菜单展示事件目录、投递状态、测试事件和智能表格 API 接入方式。Manifest 声明 `ui` 的插件会自动获得局域网可访问的界面入口 `http://<lan-copy>/plugin-app/<插件ID>/`，插件按 `X-Forwarded-Prefix` 适配子路径即可。需要在上传后弹窗确认的插件可声明 `uploadHook`：上传成功后 Lan Copy 调用插件 Hook，并把插件返回的页面显示在同源弹窗中；Hook 失败或超时不会影响上传。协议、镜像构建与安全边界见 [插件服务协议](docs/PLUGIN-PROTOCOL.md)。
+**插件服务（局域网可管理）**：在“设置 → 插件”中点击“在新标签页打开插件服务”；同一页面可配置插件容器的高级网络模式、专用网络名称和 `LAN_COPY_API_URL`，保存后重启 Lan Copy 生效，即可通过 Docker 或 Podman 导入、安装、启动、停止和查看本地插件，上传 `docker save` / `podman save` 生成的镜像包即可。插件以受限容器运行，服务本身对局域网可达；任何能访问 Lan Copy 的设备都可管理插件，请只安装可信镜像。启动时会自动检测可用的 Docker 或 Podman（默认优先 Docker），运行时不可用时可在插件页点击“启动 Podman”。需要运行 Lan Copy 的电脑已安装其中之一。插件可在 Manifest 中订阅上传、文件夹/文件操作和文本变化等生命周期事件，“对接”菜单展示事件目录、投递状态、测试事件和智能表格 API 接入方式。Manifest 声明 `ui` 的插件会自动获得局域网可访问的界面入口 `http://<lan-copy>/plugin-app/<插件ID>/`，插件按 `X-Forwarded-Prefix` 适配子路径即可。需要在上传后弹窗确认的插件可声明 `uploadHook`：上传成功后 Lan Copy 调用插件 Hook，并把插件返回的页面显示在同源弹窗中；Hook 失败或超时不会影响上传。协议、镜像构建与安全边界见 [插件服务协议](docs/PLUGIN-PROTOCOL.md)。
 
 **其他设备打不开？** 确认连接同一局域网，并允许 Lan Copy 通过系统防火墙；访客 Wi-Fi 可能隔离设备。
 

@@ -20,7 +20,11 @@ beforeEach(async () => {
     if (url === '/api/settings/autostart') return response({ enabled: false, available: false, reason: '本机不可用' })
     if (url === '/api/settings/upload-resources') {
       if (init?.method === 'PUT') return response({ config: JSON.parse(String(init.body)), editable: true })
-      return response({ config: { concurrentUploads: 3, stagingGiB: 20, idleTimeoutSeconds: 60 }, editable: true })
+      return response({ config: { concurrentUploads: 3, stagingGiB: 20, idleTimeoutSeconds: 60, maxUploadGiB: 10 }, editable: true })
+    }
+    if (url === '/api/settings/plugins') {
+      const config = init?.method === 'PUT' ? JSON.parse(String(init.body)) : { networkMode: 'loopback', network: 'plugin-network', apiBaseURL: '' }
+      return response({ config, effective: { networkMode: 'loopback', network: 'plugin-network', apiBaseURL: '' }, pendingRestart: init?.method === 'PUT', editable: true, runtimeAvailable: true })
     }
     if (url === '/api/settings/fragments') return response({ expiryDays: init?.method === 'PUT' ? 14 : 7, defaultExpiryDays: 7, minExpiryDays: 1, maxExpiryDays: 365, editable: true })
     if (url === '/api/settings/deploy-token') {
@@ -160,6 +164,22 @@ describe('SettingsDialog', () => {
     const write = fetchMock.mock.calls.find(([url, init]) => url === '/api/settings/upload-resources' && init?.method === 'PUT')
     expect(new Headers(write?.[1]?.headers).get('X-Lan-Copy-Action')).toBe('upload-resources')
     expect(inDialog('.resource-stats').textContent).toContain('1 / 4')
+  })
+
+  it('loads and saves plugin network settings with a restart hint', async () => {
+    ;(inDialog('[data-settings-tab="plugins"]') as HTMLButtonElement).click()
+    await flushPromises()
+    const network = inDialog('.plugin-network-name') as HTMLInputElement
+    expect(network.value).toBe('plugin-network')
+    network.value = 'lan-copy-plugins'; network.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(inDialog('.plugin-network-mode') as HTMLSelectElement).value = 'container'
+    ;(inDialog('.plugin-network-mode') as HTMLSelectElement).dispatchEvent(new Event('change', { bubbles: true }))
+    ;(inDialog('.plugin-network-save') as HTMLButtonElement).click()
+    await flushPromises()
+    const write = fetchMock.mock.calls.find(([url, init]) => url === '/api/settings/plugins' && init?.method === 'PUT')
+    expect(new Headers(write?.[1]?.headers).get('X-Lan-Copy-Action')).toBe('plugins')
+    expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({ networkMode: 'container', network: 'lan-copy-plugins' })
+    expect(inDialog('.plugin-network-status').textContent).toContain('重启')
   })
 
   it('saves the fragment expiry in days with the local action header', async () => {

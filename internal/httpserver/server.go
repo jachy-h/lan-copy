@@ -45,6 +45,8 @@ type Config struct {
 	Autostart                              *desktop.Autostart
 	Printing                               *printing.Service
 	Plugins                                *plugin.Manager
+	PluginSettings                         plugin.Settings
+	PluginSettingsApplied                  string
 	Tables                                 *tablestore.Store
 	System                                 *processstats.Sampler
 }
@@ -55,6 +57,8 @@ type Server struct {
 	airDev            bool
 	printing          *printing.Service
 	plugins           *plugin.Manager
+	pluginSettings    plugin.Settings
+	pluginApplied     string
 	tables            *tablestore.Store
 	updater           *updater.Service
 	releases          *updater.ReleaseService
@@ -76,8 +80,11 @@ type Server struct {
 	changeSubscribers map[chan changeEvent]struct{}
 	changeVersion     uint64
 	shutdownRequested chan struct{}
-	shutdownOnce      sync.Once
+	shutdownMu        sync.Mutex
+	shutdownKind      string
 	shutdownReason    string
+	restartRequested  chan string
+	restartToken      string
 	appContext        context.Context
 	cancelApp         context.CancelFunc
 	transfers         transferTracker
@@ -105,14 +112,23 @@ func New(config Config) *Server {
 	if system == nil {
 		system = processstats.New()
 	}
+	pluginSettings := config.PluginSettings
+	if pluginSettings.NetworkMode == "" {
+		pluginSettings = plugin.DefaultSettings()
+	}
+	if config.PluginSettingsApplied != "" {
+		pluginSettings.AppliedFingerprint = config.PluginSettingsApplied
+	}
 	return &Server{
-		backup:     config.Backup,
-		airDev:     config.AirDev,
-		deployAuth: config.DeployAuth,
-		printing:   config.Printing,
-		plugins:    config.Plugins,
-		tables:     config.Tables,
-		updater:    config.Updater, autostart: config.Autostart,
+		backup:         config.Backup,
+		airDev:         config.AirDev,
+		deployAuth:     config.DeployAuth,
+		printing:       config.Printing,
+		plugins:        config.Plugins,
+		pluginSettings: pluginSettings,
+		pluginApplied:  config.PluginSettingsApplied,
+		tables:         config.Tables,
+		updater:        config.Updater, autostart: config.Autostart,
 		version: config.Version, updatePublicKey: config.UpdatePublicKey,
 		releases:             config.Releases,
 		texts:                config.Texts,
@@ -127,6 +143,7 @@ func New(config Config) *Server {
 		openPath:             openLocalPath,
 		changeSubscribers:    make(map[chan changeEvent]struct{}),
 		shutdownRequested:    make(chan struct{}),
+		restartRequested:     make(chan string, 1),
 		appContext:           appContext,
 		cancelApp:            cancelApp,
 		system:               system,
@@ -139,8 +156,14 @@ func (s *Server) Configure(update *updater.Service, autostart *desktop.Autostart
 	s.updater, s.autostart = update, autostart
 }
 func (s *Server) ShutdownRequested() <-chan struct{} { return s.shutdownRequested }
+func (s *Server) RestartRequested() <-chan string    { return s.restartRequested }
 func (s *Server) RequestShutdown(reason string)      { s.requestShutdown(reason) }
 func (s *Server) ShutdownReason() string             { return s.shutdownReason }
+func (s *Server) RestartToken() string {
+	s.shutdownMu.Lock()
+	defer s.shutdownMu.Unlock()
+	return s.restartToken
+}
 func (s *Server) TransferCounts() (int, int) {
 	counts, _ := s.transfers.snapshot()
 	return counts.Uploads, counts.Downloads

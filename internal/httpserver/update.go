@@ -18,7 +18,7 @@ func (s *Server) appInfo(w http.ResponseWriter, r *http.Request) {
 	enabled := reason == ""
 	_, keyErr := updater.TrustedUpdateKey(s.updatePublicKey)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"version": s.version, "os": runtime.GOOS, "arch": runtime.GOARCH, "local": local, "canShutdown": isLoopbackRequest(r), "updateEnabled": enabled, "updateDisabledReason": reason, "signedUpdates": keyErr == nil, "updateID": os.Getenv("LAN_COPY_UPDATE_ID")})
+	writeJSON(w, http.StatusOK, map[string]any{"version": s.version, "os": runtime.GOOS, "arch": runtime.GOARCH, "local": local, "canShutdown": isLoopbackRequest(r), "updateEnabled": enabled, "updateDisabledReason": reason, "signedUpdates": keyErr == nil, "updateID": os.Getenv("LAN_COPY_UPDATE_ID"), "restartID": os.Getenv("LAN_COPY_RESTART_ID")})
 }
 func validUpdateRequest(r *http.Request) bool {
 	if r.Header.Get("X-Lan-Copy-Action") != "update" {

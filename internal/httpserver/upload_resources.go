@@ -61,7 +61,17 @@ func (s *Server) uploadResourceSettings(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusBadRequest, "上传资源设置格式无效")
 			return
 		}
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) || !config.Valid() {
+		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "上传资源设置超出允许范围")
+			return
+		}
+		if config.MaxUploadGiB == 0 {
+			config.MaxUploadGiB = filestore.DefaultResourceConfig.MaxUploadGiB
+			if s.uploadResources != nil {
+				config.MaxUploadGiB = s.uploadResources.Snapshot().MaxUploadGiB
+			}
+		}
+		if !config.Valid() {
 			writeError(w, http.StatusBadRequest, "上传资源设置超出允许范围")
 			return
 		}

@@ -1186,8 +1186,12 @@ button:disabled { opacity: .5; cursor: default; }
 .upload-resource-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 180px); align-items: center; gap: 16px; margin: 14px 0; font-weight: 600; }
 .upload-resource-field > span { display: flex; flex-direction: column; gap: 3px; }
 .upload-resource-field small { color: #94a3b8; font-size: 12px; font-weight: 400; line-height: 1.45; }
-.upload-resource-field input { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-.upload-resource-field input:disabled { background: #f8fafc; color: #64748b; }
+.upload-resource-field input, .upload-resource-field select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+.upload-resource-field input:disabled, .upload-resource-field select:disabled { background: #f8fafc; color: #64748b; }
+.plugin-network-settings { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.plugin-network-settings h3 { margin-top: 0; }
+.plugin-network-status { color: #64748b; font-size: 13px; }
+.plugin-network-pending { padding: 10px 12px; border-radius: 8px; color: #6b4d00; background: #fff8e6; font-size: 13px; }
 .settings-content .upload-resource-status.error { color: #b42318; }
 .resource-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .resource-heading .resource-refresh { min-height: 34px; padding: 6px 14px; }

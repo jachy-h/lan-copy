@@ -25,6 +25,11 @@ type Components struct {
 
 // Prepare restores persistent state before HTTP requests can reach components.
 func Prepare(dir string) (Components, error) {
+	return PrepareWithMax(dir, filestore.DefaultResourceConfig.MaxUploadGiB)
+}
+
+// PrepareWithMax applies the legacy -max-gb value when no saved configuration exists.
+func PrepareWithMax(dir string, fallbackMaxGiB int64) (Components, error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return Components{}, fmt.Errorf("resolve storage directory: %w", err)
@@ -45,7 +50,7 @@ func Prepare(dir string) (Components, error) {
 	if err := filestore.RecoverTransactions(absDir, dataDir); err != nil {
 		return Components{}, fmt.Errorf("recover upload transactions: %w", err)
 	}
-	uploadConfig, err := filestore.LoadResourceConfig(dataDir)
+	uploadConfig, err := filestore.LoadResourceConfigWithMax(dataDir, fallbackMaxGiB)
 	if err != nil {
 		return Components{}, fmt.Errorf("load upload resource configuration: %w", err)
 	}
@@ -56,7 +61,7 @@ func Prepare(dir string) (Components, error) {
 	return Components{
 		Dir: absDir, DataDir: dataDir,
 		Files: filestore.New(absDir, dataDir), Texts: textstore.NewWithSettings(dataDir, fragmentSettings),
-		UploadResources: filestore.NewResources(uploadConfig),
+		UploadResources: filestore.NewResourcesWithSource(uploadConfig, filestore.ResourceConfigExists(dataDir)),
 		UploadPreflight: filestore.NewPreflightManager(),
 		Releases:        updater.NewReleaseService(),
 	}, nil

@@ -65,6 +65,15 @@ Windows PowerShell 发布流程使用 `LAN_COPY_UPDATE_PUBLIC_KEY` 环境变量�
 
 程序目录中的 `lan-copy-update.log` 记录最近一次辅助更新结果。Windows 无法删除正在执行的辅助程序，因此成功后会保留只包含辅助程序的 `.lan-copy-update-*` 目录；服务恢复后可手动删除。失败时保留临时目录及诊断信息；如果恢复也失败，日志记录备份位置，可手动恢复。断电或系统强制终止不保证自动恢复。
 
+## 命令行重启
+
+从 `v0.18.1-build1` 起，可用 `lancopy restart` 请求本机实例使用原可执行文件、原启动参数和原工作目录重启。它只重启当前二进制，不下载或替换文件，因此与「下载并更新」不同：
+
+- `lancopy start` 后台启动并等待就绪；`lancopy stop` 优雅停止；`lancopy restart` 在旧实例退出后拉起新实例，等待 `/api/app` 的 `restartID` 匹配后才报告成功。
+- 默认只接受本机回环请求，使用专用动作头和传输门控。有上传或下载时返回 409 和数量；确认后使用 `--force`，可能中断传输。
+- 重启不打开浏览器，也不等待控制台按键；日志写入对应平台的后台日志文件。插件随服务停止，新实例按保存的网络设置重建需要的容器。
+- `lan-copy --version`、`lancopy version`、`-v` 均可显示版本；Windows 无参数双击 `lan-copy.exe` 的原有前台行为不变。
+
 ## GitHub 自动构建
 
 代码提交后，可在 `main` 上执行 `make publish`，自动完成签名构建、构建号递增、版本提交、标签和推送；有未提交文件时会停止并提示先 commit。默认在同一基础版本上把构建号加一，例如 `0.8.1-build3` → `v0.8.1-build4`；`VERSION=0.9.0` 会开始新基础版本并重置为 `0.9.0-build1`。`make publish` 的递增独立于直接执行 `make artifacts`。最终 Release 由 GitHub Actions 测试通过后发布。

@@ -3,7 +3,6 @@ package desktop
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +32,7 @@ type AutostartState struct {
 	Reason    string `json:"reason"`
 }
 
-func ConfigureAutostart(listen, dir string, maxGB int64) *Autostart {
+func ConfigureAutostart(listen, dir string) *Autostart {
 	a := &Autostart{}
 	exe, err := os.Executable()
 	if err == nil {
@@ -57,7 +56,7 @@ func ConfigureAutostart(listen, dir string, maxGB int64) *Autostart {
 		a.disabled = "无法确定共享目录"
 		return a
 	}
-	spec := StartupSpec{exe, cwd, []string{"--autostart", "--working-dir", cwd, "-listen", listen, "-dir", dir, "-max-gb", fmt.Sprint(maxGB)}}
+	spec := StartupSpec{exe, cwd, []string{"--autostart", "--working-dir", cwd, "-listen", listen, "-dir", dir}}
 	a.backend, err = newStartupBackend(spec)
 	if err != nil {
 		a.disabled = err.Error()

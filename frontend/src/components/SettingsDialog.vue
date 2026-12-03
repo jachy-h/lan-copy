@@ -11,7 +11,7 @@ interface AppInfo {
 }
 interface UpdateInfo { available: boolean; comparable: boolean; version: string; reason?: string; pageURL: string; canInstall: boolean }
 interface TransferCounts { uploads: number; downloads: number }
-interface UploadConfig { concurrentUploads: number; stagingGiB: number; idleTimeoutSeconds: number }
+interface UploadConfig { concurrentUploads: number; stagingGiB: number; idleTimeoutSeconds: number; maxUploadGiB: number }
 interface AutoStartState { enabled: boolean; available: boolean; reason?: string }
 interface DeployTokenState { configured: boolean; source: 'none' | 'file' | 'environment' }
 interface FragmentSettings { expiryDays: number; defaultExpiryDays: number; minExpiryDays: number; maxExpiryDays: number; editable: boolean; reason?: string }
@@ -33,6 +33,15 @@ interface PluginUsage {
   items: PluginUsageItem[]
 }
 interface SystemUsage { app: AppUsage; plugins: PluginUsage }
+interface PluginNetworkSettings { networkMode: 'loopback' | 'container'; network: string; apiBaseURL: string; appliedFingerprint?: string }
+interface PluginNetworkResponse {
+  config: PluginNetworkSettings
+  effective: PluginNetworkSettings
+  pendingRestart: boolean
+  editable: boolean
+  runtimeAvailable: boolean
+  reason?: string
+}
 
 const storageKindLabels: Record<string, string> = {
   image: '图片', video: '视频', audio: '音频', document: '文档',
@@ -62,7 +71,7 @@ const fragmentStatus = ref('正在读取碎片到期设置…')
 const fragmentBusy = ref(false)
 const uploadEditable = ref(false)
 const uploadBusy = ref(false)
-const uploadConfig = ref<UploadConfig>({ concurrentUploads: 1, stagingGiB: 1, idleTimeoutSeconds: 60 })
+const uploadConfig = ref<UploadConfig>({ concurrentUploads: 1, stagingGiB: 1, idleTimeoutSeconds: 60, maxUploadGiB: 10 })
 const usageText = ref('正在统计资源占用…')
 const resourceUsage = ref<ResourceUsage | null>(null)
 const resourceBusy = ref(false)
@@ -73,6 +82,11 @@ const systemError = ref(false)
 const systemText = ref('')
 let liveTimer: number | undefined
 const uploadStatus = ref('正在读取上传限制…')
+const pluginSettings = ref<PluginNetworkSettings>({ networkMode: 'loopback', network: 'plugin-network', apiBaseURL: '' })
+const pluginSettingsState = ref<PluginNetworkResponse | null>(null)
+const pluginEditable = ref(false)
+const pluginBusy = ref(false)
+const pluginStatus = ref('正在读取插件网络设置…')
 const updateStatus = ref('进入此菜单后自动检查新版本。')
 const releaseError = ref(false)
 const manualStatus = ref('正在检查更新条件…')
@@ -132,6 +146,7 @@ function switchTab(next: string, focus = false) {
   if (next === 'update') void checkRelease()
   if (next === 'deploy') void loadDeployToken()
   if (next === 'resources') void refreshResourceStats()
+  if (next === 'plugins') void loadPluginSettings()
 }
 function onTabKey(event: KeyboardEvent, index: number) {
   const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'Home', 'End']
@@ -269,7 +284,7 @@ async function loadResources() {
     await loadResourceStats()
     try {
       const result = await requestJSON<{ config: UploadConfig; editable: boolean; reason?: string }>('/api/settings/upload-resources', { cache: 'no-store' })
-      uploadConfig.value = result.config
+      uploadConfig.value = { ...result.config, maxUploadGiB: result.config.maxUploadGiB ?? 10 }
       uploadEditable.value = result.editable
       uploadStatus.value = result.editable ? '仅影响后续新上传。' : result.reason || '当前不可编辑。'
     } catch (error) { uploadEditable.value = false; uploadStatus.value = message(error, '无法读取上传限制') }
@@ -277,8 +292,8 @@ async function loadResources() {
 }
 async function saveResources() {
   const config = uploadConfig.value
-  if (!Number.isInteger(config.concurrentUploads) || config.concurrentUploads < 1 || config.concurrentUploads > 32 || !Number.isInteger(config.stagingGiB) || config.stagingGiB < 1 || config.stagingGiB > 1024 || !Number.isInteger(config.idleTimeoutSeconds) || config.idleTimeoutSeconds < 5 || config.idleTimeoutSeconds > 600) {
-    uploadStatus.value = '请输入有效范围：并发 1–32、暂存 1–1024 GiB、空闲超时 5–600 秒。'; return
+  if (!Number.isInteger(config.concurrentUploads) || config.concurrentUploads < 1 || config.concurrentUploads > 32 || !Number.isInteger(config.stagingGiB) || config.stagingGiB < 1 || config.stagingGiB > 1024 || !Number.isInteger(config.idleTimeoutSeconds) || config.idleTimeoutSeconds < 5 || config.idleTimeoutSeconds > 600 || !Number.isInteger(config.maxUploadGiB) || config.maxUploadGiB < 1 || config.maxUploadGiB > 1024) {
+    uploadStatus.value = '请输入有效范围：并发 1–32、暂存 1–1024 GiB、单次上传 1–1024 GiB、空闲超时 5–600 秒。'; return
   }
   uploadBusy.value = true; uploadStatus.value = '正在保存…'
   try {
@@ -290,6 +305,36 @@ async function saveResources() {
     }
   } catch (error) { uploadStatus.value = message(error, '无法保存上传限制') }
   finally { uploadBusy.value = false }
+}
+
+async function loadPluginSettings() {
+  if (pluginBusy.value) return
+  try {
+    const result = await requestJSON<PluginNetworkResponse>('/api/settings/plugins', { cache: 'no-store' })
+    pluginSettingsState.value = result
+    pluginSettings.value = { ...result.config }
+    pluginEditable.value = result.editable
+    pluginStatus.value = result.pendingRestart ? '已保存新设置，重启 Lan Copy 后生效。' : result.editable ? '修改网络设置后需要重启 Lan Copy。' : result.reason || '当前不可编辑。'
+  } catch (error) {
+    pluginSettingsState.value = null
+    pluginEditable.value = false
+    pluginStatus.value = message(error, '无法读取插件网络设置')
+  }
+}
+async function savePluginSettings() {
+  const config = pluginSettings.value
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(config.network)) { pluginStatus.value = '网络名称需以字母或数字开头，只包含字母、数字、点、下划线或连字符，最长 63 字符。'; return }
+  if (config.apiBaseURL && !/^https?:\/\/[^\s]+$/.test(config.apiBaseURL)) { pluginStatus.value = '插件 API 地址必须是 http 或 https 绝对地址。'; return }
+  pluginBusy.value = true; pluginStatus.value = '正在保存…'
+  try {
+    const result = await requestJSON<PluginNetworkResponse>('/api/settings/plugins', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Lan-Copy-Action': 'plugins' }, body: JSON.stringify({ networkMode: config.networkMode, network: config.network, apiBaseURL: config.apiBaseURL }) })
+    pluginSettingsState.value = result
+    pluginSettings.value = { ...result.config }
+    pluginEditable.value = result.editable
+    pluginStatus.value = result.pendingRestart ? '已保存，重启 Lan Copy 后生效。' : '插件网络设置未变化。'
+    notify('插件网络设置已保存')
+  } catch (error) { pluginStatus.value = message(error, '无法保存插件网络设置') }
+  finally { pluginBusy.value = false }
 }
 
 function deployStateLabel(state: DeployTokenState) {
@@ -508,6 +553,7 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisib
               <p>设置上传并发数、临时接收空间和连接空闲时间。限制仅影响之后开始的上传。</p>
               <label class="upload-resource-field"><span>并发上传数<small>同时接收文件的任务数量上限</small></span><input v-model.number="uploadConfig.concurrentUploads" class="upload-concurrent" type="number" min="1" max="32" step="1" :disabled="!uploadEditable||uploadBusy"></label>
               <label class="upload-resource-field"><span>暂存空间（GiB）<small>所有进行中上传共用的临时空间上限</small></span><input v-model.number="uploadConfig.stagingGiB" class="upload-staging" type="number" min="1" max="1024" step="1" :disabled="!uploadEditable||uploadBusy"></label>
+              <label class="upload-resource-field"><span>单次上传总大小（GiB）<small>单个上传请求包含的所有文件总大小上限</small></span><input v-model.number="uploadConfig.maxUploadGiB" class="upload-max" type="number" min="1" max="1024" step="1" :disabled="!uploadEditable||uploadBusy"></label>
               <label class="upload-resource-field"><span>读取空闲超时（秒）<small>上传连接持续无数据时自动中止的等待时间</small></span><input v-model.number="uploadConfig.idleTimeoutSeconds" class="upload-idle" type="number" min="5" max="600" step="1" :disabled="!uploadEditable||uploadBusy"></label>
               <button class="primary upload-resource-save" type="button" :disabled="!uploadEditable||uploadBusy" @click="saveResources">保存设置</button>
               <p class="upload-resource-status" role="status" aria-live="polite">{{ uploadStatus }}</p>
@@ -516,7 +562,18 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onVisib
           <section v-show="tab==='update'" id="updateSettings" role="tabpanel" aria-labelledby="updateTab"><h3>自动更新</h3><p class="settings-version">{{ versionLabel }}</p><p>局域网内的访客也可以发起更新；更新的是运行 Lan Copy 的电脑。</p><p class="release-status" :class="{success:releaseInfo&&!releaseError,error:releaseError}" role="status" aria-live="polite">{{ updateStatus }}</p><div class="release-actions"><div class="release-install-group"><button v-if="releaseInfo?.available" class="primary release-install" type="button" :disabled="updateDisabled||!releaseInfo.canInstall" @click="downloadUpdate">下载并更新</button><p v-if="automaticStatus" class="release-install-status" :class="{error:automaticError}" role="status" aria-live="polite">{{ automaticStatus }}</p></div><a v-if="releaseInfo&&(releaseInfo.available||releaseInfo.comparable)" class="release-page" :href="releaseInfo.pageURL" target="_blank" rel="noopener noreferrer">前往查看 ↗</a><button class="secondary release-check" type="button" :disabled="updateDisabled" @click="checkRelease">重新检查</button></div><h3 class="manual-update-title">手动更新</h3><p class="update-explanation">拖入本机系统对应的新版发布包，校验通过后自动安装并重启。共享文件和文字会保留，请先等待其他文件传输完成。</p><button class="update-dropzone" type="button" :disabled="updateDisabled" @click="openPicker" @dragover.prevent="($event.currentTarget as HTMLButtonElement).classList.add('dragging')" @dragleave="($event.currentTarget as HTMLButtonElement).classList.remove('dragging')" @drop="onDrop"><strong>拖入更新包，或点击选择</strong><span>支持 .zip / .tar.gz · 最大 128 MiB</span></button><input ref="picker" type="file" accept=".zip,.gz,.tgz" hidden @change="onPicker"><p class="update-trust">{{ info?.signedUpdates ? '所有更新包必须通过内置可信公钥的签名验证。' : '尚未配置可信更新公钥，自动更新已禁用。' }}</p><progress class="update-progress" max="100" :value="progress" :hidden="!installingUpload" aria-label="更新包上传进度"/><p class="update-status" :class="{error:manualError}" role="status" aria-live="polite">{{ manualStatus }}</p></section>
           <section v-show="tab==='deploy'" id="deploySettings" role="tabpanel" aria-labelledby="deployTab"><h3>自动部署</h3><p>保存部署令牌后，发布脚本可以使用同一个令牌上传签名包并重启服务。任何能打开本页面的人都可以设置、修改或删除此令牌。</p><label class="upload-resource-field deploy-token-field"><span>部署令牌<small>从部署环境复制的令牌，或使用至少 32 位随机字符</small></span><input v-model="deployToken" class="deploy-token-input" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="粘贴部署令牌" :disabled="deployBusy||stopped" @keydown.enter.prevent="saveDeployToken"></label><div class="deploy-token-actions"><button class="primary deploy-token-save" type="button" :disabled="deployBusy||stopped" @click="saveDeployToken">保存令牌</button><button class="secondary danger deploy-token-clear" type="button" :disabled="deployBusy||stopped||deployState?.source!=='file'" @click="clearDeployToken">删除令牌</button></div><p class="deploy-token-status" :class="{error:deployError}" role="status" aria-live="polite">{{ deployStatus }}</p></section>
           <section v-if="isOpen&&tab==='backup'" id="backupSettings" role="tabpanel" aria-labelledby="backupTab"><BackupSettings /></section>
-          <section v-show="tab==='plugins'" id="pluginsSettings" role="tabpanel" aria-labelledby="pluginsTab"><h3>插件服务</h3><p>安装、运行并调用独立的本地插件。插件以受限容器运行，局域网内可管理，请只安装可信镜像。</p><p>插件页面包含插件安装与启停、离线镜像导入、生命周期事件对接和智能表格 API 说明。</p><a class="primary settings-plugin-launch" href="/plugins" target="_blank" rel="noopener noreferrer">在新标签页打开插件服务 ↗</a></section>
+          <section v-show="tab==='plugins'" id="pluginsSettings" role="tabpanel" aria-labelledby="pluginsTab"><h3>插件服务</h3><p>安装、运行并调用独立的本地插件。插件以受限容器运行，局域网内可管理，请只安装可信镜像。</p><p>插件页面包含插件安装与启停、离线镜像导入、生命周期事件对接和智能表格 API 说明。</p><a class="primary settings-plugin-launch" href="/plugins" target="_blank" rel="noopener noreferrer">在新标签页打开插件服务 ↗</a>
+            <div class="plugin-network-settings">
+              <h3>高级网络</h3>
+              <p>修改插件容器使用的网络和注入给插件的 API 地址。保存后需要重启 Lan Copy 才会应用到新容器。</p>
+              <label class="upload-resource-field"><span>网络模式<small>本机回环仅允许本机访问；容器 DNS 适用于跨容器网络</small></span><select v-model="pluginSettings.networkMode" class="plugin-network-mode" :disabled="!pluginEditable||pluginBusy"><option value="loopback">本机回环</option><option value="container">容器 DNS</option></select></label>
+              <label class="upload-resource-field"><span>专用网络名称<small>容器运行时中的网络名称，默认 plugin-network</small></span><input v-model.trim="pluginSettings.network" class="plugin-network-name" type="text" maxlength="63" :disabled="!pluginEditable||pluginBusy"></label>
+              <label class="upload-resource-field"><span>插件 API 地址<small>留空自动推断；填写后注入 LAN_COPY_API_URL</small></span><input v-model.trim="pluginSettings.apiBaseURL" class="plugin-api-url" type="url" placeholder="http://192.168.1.10:8080" :disabled="!pluginEditable||pluginBusy"></label>
+              <button class="primary plugin-network-save" type="button" :disabled="!pluginEditable||pluginBusy" @click="savePluginSettings">保存设置</button>
+              <p class="plugin-network-status" role="status" aria-live="polite">{{ pluginStatus }}</p>
+              <p v-if="pluginSettingsState?.pendingRestart" class="plugin-network-pending">当前生效：{{ pluginSettingsState.effective.networkMode === 'container' ? '容器 DNS' : '本机回环' }} · {{ pluginSettingsState.effective.network }}<span v-if="pluginSettingsState.effective.apiBaseURL"> · {{ pluginSettingsState.effective.apiBaseURL }}</span></p>
+            </div>
+          </section>
         </div>
       </div>
     </dialog>

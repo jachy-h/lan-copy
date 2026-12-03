@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"lan-copy/internal/backup"
+	"lan-copy/internal/cli"
 	"lan-copy/internal/deploytoken"
 	"lan-copy/internal/desktop"
 	"lan-copy/internal/httpserver"
+	"lan-copy/internal/plugin"
 	"lan-copy/internal/printing"
 	"lan-copy/internal/processstats"
 	"lan-copy/internal/tablestore"
@@ -42,6 +44,13 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		}
 		return
 	}
+	desktop.SetupConsole()
+	if handled, code := cli.Run(os.Args[1:], cli.Options{Version: version}); handled {
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
 	airDev := flag.Bool("air-dev", false, "Air 开发模式：首页显示前端调试启动提示")
 	listen := flag.String("listen", ":8080", "监听地址")
 	dir := flag.String("dir", DefaultStorageName(desktop.SystemLanguage()), "文件存储目录")
@@ -51,6 +60,7 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 	pluginAPIURL := flag.String("plugin-api-url", "", "注入插件的 Lan Copy API 地址（留空自动推断）")
 	autostart := flag.Bool("autostart", false, "登录后静默启动（供系统启动项使用）")
 	workingDir := flag.String("working-dir", "", "启动工作目录（供系统启动项使用）")
+	flag.Usage = func() { cli.PrintUsage(os.Stderr, version) }
 	flag.Parse()
 	if *autostart {
 		desktop.HideStartupConsole()
@@ -61,12 +71,9 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		}
 	}
 
-	customDir := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "dir" {
-			customDir = true
-		}
-	})
+	explicitFlags := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicitFlags[f.Name] = true })
+	customDir := explicitFlags["dir"]
 	// A bare `lancopy` on macOS moves itself to the background before the
 	// listener is acquired. Explicit flags and the lan-copy binary stay in the
 	// foreground, and other platforms never take this branch.
@@ -94,12 +101,13 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		}
 		log.Fatal(err)
 	}
+	listenAddress := listener.Addr().String()
 	if !customDir {
 		if err := MigrateDefaultStorage(*dir); err != nil {
 			log.Fatal(err)
 		}
 	}
-	components, err := Prepare(*dir)
+	components, err := PrepareWithMax(*dir, *maxGB)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -118,10 +126,41 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		log.Fatal("无法读取自动部署令牌: ", err)
 	}
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	pluginAPIBaseURL := strings.TrimSpace(*pluginAPIURL)
-	pluginManager, err := preparePlugins(components.DataDir, port, *pluginNetworkMode, *pluginNetwork, pluginAPIBaseURL)
+	pluginSettings := plugin.DefaultSettings()
+	savedPluginSettings, savedPluginSettingsFound, err := plugin.LoadSettings(components.DataDir)
+	if err != nil {
+		log.Fatalf("加载插件网络设置失败: %v", err)
+	}
+	if savedPluginSettingsFound {
+		pluginSettings = savedPluginSettings
+	} else {
+		if explicitFlags["plugin-network-mode"] {
+			pluginSettings.NetworkMode = *pluginNetworkMode
+		}
+		if explicitFlags["plugin-network"] {
+			pluginSettings.Network = *pluginNetwork
+		}
+		if explicitFlags["plugin-api-url"] {
+			pluginSettings.APIBaseURL = strings.TrimSpace(*pluginAPIURL)
+		}
+	}
+	pluginManager, err := preparePlugins(components.DataDir, port, pluginSettings.NetworkMode, pluginSettings.Network, pluginSettings.APIBaseURL)
 	if err != nil {
 		log.Printf("插件管理不可用: %v", err)
+	}
+	appliedPluginFingerprint := pluginSettings.Fingerprint()
+	if savedPluginSettingsFound && savedPluginSettings.AppliedFingerprint != "" {
+		appliedPluginFingerprint = savedPluginSettings.AppliedFingerprint
+	}
+	if pluginManager != nil && savedPluginSettingsFound && savedPluginSettings.AppliedFingerprint != pluginSettings.Fingerprint() {
+		if err := pluginManager.MarkAllConfigDirty(); err != nil {
+			log.Printf("标记插件重建失败: %v", err)
+		} else {
+			appliedPluginFingerprint = pluginSettings.Fingerprint()
+			if err := plugin.SaveSettings(components.DataDir, pluginSettings.WithAppliedFingerprint(appliedPluginFingerprint)); err != nil {
+				log.Printf("保存插件网络设置状态失败: %v", err)
+			}
+		}
 	}
 	tables := tablestore.New(components.Files)
 	if err := tables.LoadMarks(components.DataDir); err != nil {
@@ -139,12 +178,14 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		UploadResources: components.UploadResources, UploadPreflight: components.UploadPreflight,
 		Releases: components.Releases, Web: webRoot, AirDev: *airDev,
 		Version: version, UpdatePublicKey: updatePublicKey, MaxUpload: *maxGB << 30,
-		DeployAuth: deployAuth,
-		Updater:    updateService,
-		Printing:   printService,
-		Plugins:    pluginManager,
-		System:     processstats.New(),
-		Autostart:  desktop.ConfigureAutostart(listener.Addr().String(), *dir, *maxGB),
+		DeployAuth:            deployAuth,
+		Updater:               updateService,
+		Printing:              printService,
+		Plugins:               pluginManager,
+		PluginSettings:        pluginSettings,
+		PluginSettingsApplied: appliedPluginFingerprint,
+		System:                processstats.New(),
+		Autostart:             desktop.ConfigureAutostart(listener.Addr().String(), *dir),
 	})
 	ready := desktop.ReadyWriter()
 	for _, line := range startupSummary(*dir, port) {
@@ -177,12 +218,12 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 	if pluginManager != nil {
 		pluginManager.StartBackground()
 	}
-	if !*autostart && os.Getenv("LAN_COPY_UPDATE_ID") == "" && desktop.OpenBrowserOnLaunch() {
+	if !*autostart && os.Getenv("LAN_COPY_UPDATE_ID") == "" && os.Getenv("LAN_COPY_RESTART_ID") == "" && desktop.OpenBrowserOnLaunch() {
 		if err := desktop.OpenBrowser(fmt.Sprintf("http://localhost:%s", port)); err != nil {
 			log.Printf("无法自动打开浏览器，请手动访问 http://localhost:%s（%v）", port, err)
 		}
 	}
-	if !*autostart && os.Getenv("LAN_COPY_UPDATE_ID") == "" {
+	if !*autostart && os.Getenv("LAN_COPY_UPDATE_ID") == "" && os.Getenv("LAN_COPY_RESTART_ID") == "" {
 		go desktop.WaitForAnyKeyToCloseConsole()
 	}
 
@@ -214,6 +255,12 @@ func Run(webFiles fs.FS, version, updatePublicKey string) {
 		pluginContext, pluginCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		pluginManager.Shutdown(pluginContext)
 		pluginCancel()
+	}
+	if token := service.RestartToken(); token != "" {
+		if err := restartProcess(token, listenAddress); err != nil {
+			log.Fatalf("无法启动重启后的实例: %v", err)
+		}
+		log.Printf("已启动重启后的实例")
 	}
 }
 

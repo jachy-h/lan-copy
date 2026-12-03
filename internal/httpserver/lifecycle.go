@@ -91,11 +91,38 @@ func (s *Server) trackTransfer(kind transferKind, next http.Handler) http.Handle
 }
 
 func (s *Server) requestShutdown(reason string) {
-	counts := s.transfers.stop()
-	s.shutdownOnce.Do(func() {
-		s.shutdownReason = reason
-		s.cancelApp()
-		close(s.shutdownRequested)
-		log.Printf("开始关停（%s）；在途上传 %d 个、下载 %d 个", reason, counts.Uploads, counts.Downloads)
-	})
+	_, _, _ = s.requestShutdownWith("shutdown", "", reason, true, nil)
+}
+
+func (s *Server) shutdownState() (string, string) {
+	s.shutdownMu.Lock()
+	defer s.shutdownMu.Unlock()
+	return s.shutdownKind, s.restartToken
+}
+
+// requestShutdownWith serializes stop and restart requests. A duplicate of the
+// same restart token is reported as duplicate so repeated CLI calls stay
+// idempotent without starting a second successor.
+func (s *Server) requestShutdownWith(kind, token, reason string, confirmed bool, expected *transferCounts) (transferCounts, bool, bool) {
+	s.shutdownMu.Lock()
+	defer s.shutdownMu.Unlock()
+	if s.shutdownKind != "" {
+		counts, _ := s.transfers.snapshot()
+		duplicate := s.shutdownKind == kind && (kind == "shutdown" || (token != "" && s.restartToken == token))
+		return counts, false, duplicate
+	}
+	counts, started := s.transfers.beginShutdown(confirmed, expected)
+	if !started {
+		return counts, false, false
+	}
+	s.shutdownKind = kind
+	s.restartToken = token
+	s.shutdownReason = reason
+	s.cancelApp()
+	close(s.shutdownRequested)
+	if kind == "restart" {
+		s.restartRequested <- token
+	}
+	log.Printf("开始关停（%s）；在途上传 %d 个、下载 %d 个", reason, counts.Uploads, counts.Downloads)
+	return counts, true, false
 }

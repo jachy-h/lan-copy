@@ -33,6 +33,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/printing/documents", s.printDocument)
 	mux.HandleFunc("GET /api/settings/autostart", s.autostartSettings)
 	mux.HandleFunc("PUT /api/settings/autostart", s.autostartSettings)
+	mux.HandleFunc("GET /api/settings/plugins", s.pluginSettingsHandler)
+	mux.HandleFunc("PUT /api/settings/plugins", s.pluginSettingsHandler)
 	mux.HandleFunc("GET /api/settings/upload-resources", s.uploadResourceSettings)
 	mux.HandleFunc("PUT /api/settings/upload-resources", s.uploadResourceSettings)
 	mux.HandleFunc("GET /api/resource-usage", s.resourceUsage)
@@ -76,6 +78,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/shutdown/status", s.shutdownStatus)
 	mux.HandleFunc("GET /api/shutdown", s.handleShutdown)
 	mux.HandleFunc("POST /api/shutdown", s.handleShutdown)
+	mux.HandleFunc("POST /api/restart", s.handleRestart)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("X-Lan-Copy-Service", "lan-copy")

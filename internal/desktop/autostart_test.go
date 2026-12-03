@@ -46,7 +46,7 @@ func TestStartupSavedArguments(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	expected := []string{"--autostart", "--working-dir", filepath.Join(root, "工作 & 目录"), "-dir", filepath.Join(root, "shared files"), "-listen", "127.0.0.1:9876", "-max-gb", "3"}
+	expected := []string{"--autostart", "--working-dir", filepath.Join(root, "工作 & 目录"), "-dir", filepath.Join(root, "shared files"), "-listen", "127.0.0.1:9876"}
 	data, _ := json.Marshal(StartupSpec{Args: expected})
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)

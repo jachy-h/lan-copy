@@ -208,14 +208,35 @@ docker run -d --name lan-copy --network plugin-network -p 8080:8080 \
 
 协议、镜像构建、安全边界与 API 见 [插件服务协议](PLUGIN-PROTOCOL.md)。
 
-Podman 在 Windows/macOS 上通过 `podman machine` 运行。此时 `host.containers.internal` 只指向虚拟机，Lan Copy 会按固定规则选择宿主局域网 IPv4 注入 `LAN_COPY_API_URL`，并在插件页只读显示地址与理由；`-plugin-api-url` 仍可覆盖。重启插件会重建容器并重新注入，普通启动沿用已有容器。详见协议第 8.1 节。
+Podman 在 Windows/macOS 上通过 `podman machine` 运行。此时 `host.containers.internal` 只指向虚拟机，Lan Copy 会按固定规则选择宿主局域网 IPv4 注入 `LAN_COPY_API_URL`，并在插件页只读显示地址与理由。网页「设置 → 插件 → 高级网络」保存的配置优先于旧的 `-plugin-network-mode`、`-plugin-network`、`-plugin-api-url` 参数；修改后需要重启 Lan Copy，启动时按设置指纹重建受影响的插件容器。详见协议第 8.1 节。
+
+## 命令行管理 / Command-line Management
+
+```text
+lancopy version | -v | --version   显示版本、平台和 Go 版本
+lancopy start [flags]              后台启动并等待就绪
+lancopy stop [flags]               停止本机实例
+lancopy restart [flags]            用原程序、参数和工作目录重启
+lancopy help [command]             显示帮助；help flags 显示高级参数
+```
+
+`start` 在 macOS/Linux 使用分离会话，在 Windows 使用隐藏窗口；日志分别为 `~/Library/Logs/lancopy/lancopy.log`、`$XDG_STATE_HOME/lancopy/lancopy.log` 和 `%LOCALAPPDATA%\LanCopy\logs\lancopy.log`。`stop`/`restart` 只接受 `-listen`、`--force`、`--timeout`，通过本机回环 HTTP 操作；传输进行中默认拒绝。`restart` 使用 `/api/restart` 的 token 确认新实例就绪，不打开浏览器。
+
+Windows 无参数双击 `lan-copy.exe` 不走新命令分派，仍保持原来的前台控制台行为。旧参数、`--autostart` 和 `--internal-*` 也继续走原启动路径。
 
 ## 命令行参数 / Command-line Flags
+
+常用参数：
 
 ```text
 -listen string   监听地址 / listen address（默认 / default ":8080"）
 -dir string      文件存储目录 / storage directory（中文系统 / Chinese OS "共享文件夹-lancopy"，其他 / other "shared-folder-lancopy"）
--max-gb int      单次上传总大小上限 GiB / max upload size per batch in GiB（默认 / default 10）
+```
+
+高级兼容参数（`lancopy help flags`；网页设置优先）：
+
+```text
+-max-gb int      未保存资源配置时的单次上传总大小上限 GiB / fallback max upload size in GiB（默认 / default 10）
 -plugin-network-mode string  插件网络模式 loopback|container / plugin network mode（默认 / default "loopback"）
 -plugin-api-url string  注入插件的 Lan Copy API 地址 / API base URL injected into plugins（默认自动推断；Podman machine 使用宿主局域网 IPv4 / inferred by network mode and runtime）
 -plugin-network string      插件专用 Docker 网络名称 / plugin Docker network（默认 / default "plugin-network"）
@@ -225,13 +246,14 @@ Podman 在 Windows/macOS 上通过 `podman machine` 运行。此时 `host.contai
 
 ```bash
 ./lan-copy -listen :9000 -dir "$HOME/Downloads/LanCopy" -max-gb 20
+lancopy start -listen :9000 -dir "$HOME/Downloads/LanCopy"
 ```
 
-上传资源限制可在设置 → 资源中由运行 Lan Copy 的本机修改，也可编辑共享目录同级应用数据目录中的 `upload-resources.json` 并重启服务。默认配置为 3 个并发上传、20 GiB 全局暂存空间和 60 秒读取空闲超时；范围分别为 1–32、1–1024 GiB、5–600 秒。配置文件只在网页保存后创建。同一页面的“资源详情”显示共享文件、按类型聚合的空间占用、上传任务、暂存空间、下载任务、Lan Copy 进程和运行中插件的 CPU/内存；运行数据每 2 秒刷新，文件类型统计只在打开或手动刷新时扫描。访客可查看统计，但不能修改限制。Lan Copy 自身内存使用 Go 运行时 `MemStats.Sys`，CPU 按单核百分比显示；插件统计来自容器运行时。单次上传总大小仍由 `-max-gb` 控制。目录上传先通过清单预检返回冲突，再传输文件；预检会话 15 分钟过期，最终提交仍会检查冲突。
+上传资源限制可在设置 → 资源中由运行 Lan Copy 的本机修改，也可编辑共享目录同级应用数据目录中的 `upload-resources.json` 并重启服务。默认配置为 3 个并发上传、20 GiB 全局暂存空间、60 秒读取空闲超时和 10 GiB 单次上传上限；范围分别为 1–32、1–1024 GiB、5–600 秒、1–1024 GiB。配置文件只在网页保存后创建；旧文件缺少 `maxUploadGiB` 时按 10 GiB 读取。同一页面的“资源详情”显示共享文件、按类型聚合的空间占用、上传任务、暂存空间、下载任务、Lan Copy 进程和运行中插件的 CPU/内存；运行数据每 2 秒刷新，文件类型统计只在打开或手动刷新时扫描。访客可查看统计，但不能修改限制。Lan Copy 自身内存使用 Go 运行时 `MemStats.Sys`，CPU 按单核百分比显示；插件统计来自容器运行时。单次上传总大小优先使用网页保存的 `maxUploadGiB`，未保存配置时回退到 `-max-gb`。插件高级网络设置保存在应用数据目录的 `plugin-settings.json`，保存后重启生效。目录上传先通过清单预检返回冲突，再传输文件；预检会话 15 分钟过期，最终提交仍会检查冲突。
 
 ## macOS 后台启动 / macOS Background Launch
 
-中文：Homebrew 安装的命令名为 `lancopy`。在 macOS 终端直接执行 `lancopy`（无参数）时，程序先探测 `-listen` 地址是否已有实例，随后以 `--internal-background` 重新执行自身：子进程用 `Setsid` 脱离终端，stdin 指向 `/dev/null`，stdout/stderr 追加到 `~/Library/Logs/lancopy/lancopy.log`（`LAN_COPY_LOG_FILE` 可覆盖，超过 8 MiB 时轮转为 `lancopy.log.1`），只把启动摘要通过 fd 3 回传给父进程打印。插件探测等日志只写入日志文件，不出现在终端。父进程最多等待 15 秒；启动失败时打印日志尾部并以非零码退出，超时会终止本次启动的子进程。
+中文：Homebrew 安装的命令名为 `lancopy`。在 macOS 终端直接执行 `lancopy`（无参数）时，程序先探测 `-listen` 地址是否已有实例，随后以 `--internal-background` 重新执行自身；`lancopy start` 使用同一分离启动能力并支持追加启动参数：子进程用 `Setsid` 脱离终端，stdin 指向 `/dev/null`，stdout/stderr 追加到 `~/Library/Logs/lancopy/lancopy.log`（`LAN_COPY_LOG_FILE` 可覆盖，超过 8 MiB 时轮转为 `lancopy.log.1`），只把启动摘要通过 fd 3 回传给父进程打印。插件探测等日志只写入日志文件，不出现在终端。父进程最多等待 15 秒；启动失败时打印日志尾部并以非零码退出，超时会终止本次启动的子进程。
 
 只有命令名恰为 `lancopy`、无参数、stdout 为真实 TTY 时才自动后台。发布包内的 `lan-copy`、`go run .`、`make build` 产物、带任意参数的启动以及 `brew services` 都保持前台；Windows 与 Linux 不受影响。停止后台实例使用页面右上角“关闭软件”（`POST /api/shutdown`）。
 
