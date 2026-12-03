@@ -4,9 +4,9 @@ import { requestJSON } from '../api/client'
 import { copyText, notify } from '../ui/fileUi'
 import { confirm as confirmDialog } from '../ui/dialog'
 import { register as registerContextMenu, registerPage as registerPageContextMenu } from '../ui/contextMenu'
-import AppDialog from './AppDialog.vue'
 import EmptyState from './EmptyState.vue'
 import FragmentSaveDialog from './FragmentSaveDialog.vue'
+import ImageViewerDialog from './ImageViewerDialog.vue'
 
 interface FragmentImage {
   name?: string
@@ -30,7 +30,7 @@ interface SharedFragment {
 }
 interface TextResult { texts: SharedFragment[] }
 interface PendingImage { id: string; file: File; url: string }
-interface PreviewImage { url: string; alt: string }
+interface PreviewImage { url: string; alt: string; name: string; mime?: string; file?: File }
 
 const text = defineModel<string>({ default: '' })
 const texts = ref<SharedFragment[]>([])
@@ -348,12 +348,14 @@ function openImagePreview(image: PreviewImage, trigger: HTMLElement) {
   previewTrigger = trigger
   previewImage.value = image
 }
-function openPendingImagePreview(image: PendingImage, trigger: HTMLElement) {
-  openImagePreview({ url: image.url, alt: image.file.name || '待发送图片' }, trigger)
+function openPendingImagePreview(image: PendingImage, index: number, trigger: HTMLElement) {
+  const name = image.file.name || `待发送图片 ${index + 1}`
+  openImagePreview({ url: image.url, alt: name, name, mime: image.file.type, file: image.file }, trigger)
 }
 function openPublishedImagePreview(item: SharedFragment, index: number, trigger: HTMLElement) {
   const image = imageList(item)[index]
-  openImagePreview({ url: imageURL(item, index), alt: image?.name || `共享图片 ${index + 1}` }, trigger)
+  const name = image?.name || `共享图片 ${index + 1}`
+  openImagePreview({ url: imageURL(item, index), alt: name, name, mime: image?.mime }, trigger)
 }
 function closeImagePreview() {
   previewImage.value = null
@@ -449,7 +451,7 @@ onBeforeUnmount(() => {
       <textarea id="textInput" v-model="text" rows="4" placeholder="写点文字，也可以粘贴图片…" aria-label="要保存的文本" @keydown="onTextKey"></textarea>
       <div v-if="pendingImages.length" class="fragment-attachments" aria-label="待发送图片">
         <div v-for="(image, index) in pendingImages" :key="image.id" class="fragment-attachment">
-          <button class="fragment-attachment-open" type="button" :aria-label="`查看图片 ${index + 1}`" title="查看图片" @click="openPendingImagePreview(image, $event.currentTarget as HTMLElement)"><img :src="image.url" :alt="image.file.name || `待发送图片 ${index + 1}`" @error="attachmentPreviewFailed(image)"></button>
+          <button class="fragment-attachment-open" type="button" :aria-label="`查看图片 ${index + 1}`" title="查看图片" @click="openPendingImagePreview(image, index, $event.currentTarget as HTMLElement)"><img :src="image.url" :alt="image.file.name || `待发送图片 ${index + 1}`" @error="attachmentPreviewFailed(image)"></button>
           <button class="fragment-attachment-remove" type="button" :aria-label="`移除图片 ${index + 1}`" title="移除图片" @click="removePendingImage(image.id)">×</button>
         </div>
       </div>
@@ -490,9 +492,13 @@ onBeforeUnmount(() => {
       <EmptyState id="textEmptyState" :loaded="hasLoaded" loading-title="正在读取内容" empty-title="还没有保存碎片" empty-description="保存文字或图片后，局域网内的设备可以查看和下载" icon="◇" :hidden="texts.length>0||Boolean(loadError)" />
     </section>
     <FragmentSaveDialog v-model:open="saveOpen" :item="savingItem" @saved="scheduleRefresh" />
-    <AppDialog :open="Boolean(previewImage)" dialog-class="fragment-image-preview-dialog" labelledby="fragmentImagePreviewTitle" @update:open="onPreviewOpen">
-      <h2 id="fragmentImagePreviewTitle">图片预览</h2>
-      <img v-if="previewImage" class="fragment-image-preview" :src="previewImage.url" :alt="previewImage.alt">
-      <div class="dialog-actions"><button class="secondary" type="button" @click="closeImagePreview">关闭</button></div>
-    </AppDialog>
+    <ImageViewerDialog
+      :open="Boolean(previewImage)"
+      :src="previewImage?.url || ''"
+      :alt="previewImage?.alt || ''"
+      :filename="previewImage?.name || ''"
+      :mime="previewImage?.mime || ''"
+      :file="previewImage?.file || null"
+      @update:open="onPreviewOpen"
+    />
 </template>

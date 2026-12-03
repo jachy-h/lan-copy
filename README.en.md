@@ -28,7 +28,7 @@ A Homebrew install provides the `lancopy` command; upgrade it with `brew upgrade
    - **Windows**: double-click `lan-copy.exe`. Your browser opens automatically.
    - **macOS**: in Terminal, change to the extracted folder and run `./lan-copy` (runs in the foreground; press `Ctrl-C` to stop). Then open <http://localhost:8080>.
 3. Click the **Share icon** at the top of the page. Other devices on the same Wi-Fi / LAN can scan the QR code or open the LAN address in their browser.
-4. Drop files or folders into **内网空间** (Shared Space). In **碎片快传** (Fragment Transfer), publish text or paste, drag and drop images, and save a fragment into any folder in Shared Space. Fragments expire after 7 days by default; change this under **Settings → General**.
+4. Drop files or folders into **内网空间** (Shared Space). In **碎片快传** (Fragment Transfer), publish text or paste, drag and drop images, and save a fragment into any folder in Shared Space. Images open fullscreen with zoom, and on mobile can be saved directly to the photo library; image previews in Shared Space stay inline and open the fullscreen viewer on click. Fragments expire after 7 days by default; change this under **Settings → General**.
 
 When finished, click **关闭软件** (Shut Down) at the top right. On Windows, pressing any key closes the console while the service keeps running.
 

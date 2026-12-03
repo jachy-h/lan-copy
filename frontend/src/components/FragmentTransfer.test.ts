@@ -193,7 +193,7 @@ describe('FragmentTransfer', () => {
     await flushPromises()
     expect(wrapper.get('.fragment-image-preview').attributes('src')).toBe('/api/texts/0011223344556677/images/0')
     expect(wrapper.text()).toContain('图片预览')
-    await wrapper.get('.fragment-image-preview-dialog .dialog-actions button').trigger('click')
+    await wrapper.get('.fragment-image-preview-dialog .image-viewer-close').trigger('click')
     await flushPromises()
     expect(wrapper.find('.fragment-image-preview').exists()).toBe(false)
   })
