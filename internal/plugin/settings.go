@@ -86,7 +86,7 @@ func LoadSettings(dataDir string) (Settings, bool, error) {
 			if err := os.Rename(backup, name); err != nil {
 				return Settings{}, false, err
 			}
-			if err := syncSettingsDirectory(dataDir); err != nil {
+			if err := syncDir(dataDir); err != nil {
 				return Settings{}, false, err
 			}
 			data, err = os.ReadFile(name)
@@ -151,39 +151,30 @@ func SaveSettings(dataDir string, settings Settings) error {
 			return err
 		}
 		oldExists = true
-		if err = syncSettingsDirectory(dataDir); err != nil {
-			return errors.Join(err, os.Rename(backup, destination), syncSettingsDirectory(dataDir))
+		if err = syncDir(dataDir); err != nil {
+			return errors.Join(err, os.Rename(backup, destination), syncDir(dataDir))
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
 	}
 	if err = os.Rename(name, destination); err != nil {
 		if oldExists {
-			return errors.Join(err, os.Rename(backup, destination), syncSettingsDirectory(dataDir))
+			return errors.Join(err, os.Rename(backup, destination), syncDir(dataDir))
 		}
 		return err
 	}
-	if err = syncSettingsDirectory(dataDir); err != nil {
+	if err = syncDir(dataDir); err != nil {
 		rollbackErr := os.Remove(destination)
 		if oldExists {
 			rollbackErr = errors.Join(rollbackErr, os.Rename(backup, destination))
 		}
-		return errors.Join(err, rollbackErr, syncSettingsDirectory(dataDir))
+		return errors.Join(err, rollbackErr, syncDir(dataDir))
 	}
 	if oldExists {
 		if err = os.Remove(backup); err != nil {
 			return err
 		}
-		return syncSettingsDirectory(dataDir)
+		return syncDir(dataDir)
 	}
 	return nil
-}
-
-func syncSettingsDirectory(dir string) error {
-	file, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return file.Sync()
 }
